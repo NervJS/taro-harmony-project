@@ -69,8 +69,6 @@ export declare class TaroHooks<T extends Record<string, TFunc> = any> extends Ev
     isExist(hookName: string): boolean;
 }
 type ITaroHooks = {
-    /** Resolve a native component scope without introducing a shared -> runtime dependency. */
-    getNativeScope: (scope: unknown) => unknown;
     /** 小程序端 App、Page 构造对象的生命周期方法名称 */
     getMiniLifecycle: (defaultConfig: MiniLifecycle) => MiniLifecycle;
     getMiniLifecycleImpl: () => MiniLifecycle;
@@ -109,6 +107,8 @@ type ITaroHooks = {
     createPullDownComponent: (el: any, path: string, framework: any, customWrapper?: any, stampId?: string) => any;
     /** H5 获取原生 DOM 对象 */
     getDOMNode: (instance: any) => any;
+    /** H5 component-owned element roots, without a document fallback. */
+    getComponentDOMRoots: (instance: unknown) => Element[];
     /**
      * @todo: multi
      * 修改 Taro DOM 序列化数据

@@ -5064,7 +5064,7 @@ function getAppInfo() {
     const config = Current.taro?.config;
     return {
         platform: "harmony" || PLATFORM_TYPE.HARMONY,
-        taroVersion: "4.3.4-beta.3" || 'unknown',
+        taroVersion: "4.4.0-beta.0" || 'unknown',
         designWidth: config?.designWidth,
     };
 }
