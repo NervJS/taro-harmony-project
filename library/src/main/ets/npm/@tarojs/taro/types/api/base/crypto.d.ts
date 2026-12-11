@@ -89,8 +89,7 @@ declare module '../../index' {
     getUserCryptoManager(): UserCryptoManager
 
     /** 获取密码学安全随机数
-     * @supported weapp, h5
-     * @h5 基于 crypto.getRandomValues 实现
+     * @supported weapp
      * @example
      * ```tsx
      * Taro.getRandomValues({
