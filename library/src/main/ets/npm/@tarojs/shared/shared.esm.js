@@ -801,7 +801,6 @@ const hooks = new TaroHooks({
     modifyPageObject: TaroHook(HOOK_TYPE.SINGLE),
     createPullDownComponent: TaroHook(HOOK_TYPE.SINGLE),
     getDOMNode: TaroHook(HOOK_TYPE.SINGLE),
-    getComponentDOMRoots: TaroHook(HOOK_TYPE.SINGLE),
     modifyHydrateData: TaroHook(HOOK_TYPE.SINGLE),
     transferHydrateData: TaroHook(HOOK_TYPE.SINGLE),
     modifySetAttrPayload: TaroHook(HOOK_TYPE.SINGLE),
@@ -1395,7 +1394,7 @@ function equipCommonApis(taro, global, apis = {}) {
     taro.getAppInfo = function () {
         return {
             platform: "harmony" || 'MiniProgram',
-            taroVersion: "4.4.0-beta.2" || 'unknown',
+            taroVersion: "4.4.0-alpha.0" || 'unknown',
             designWidth: taro.config.designWidth
         };
     };
