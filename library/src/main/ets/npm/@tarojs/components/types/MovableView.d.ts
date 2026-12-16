@@ -65,16 +65,8 @@ interface MovableViewProps extends Omit<StandardProps, 'animation'> {
    * @supported weapp, alipay, swan, tt, qq, h5, harmony_hybrid, ascf
    */
   animation?: boolean
-  /** X 轴边界吸附阈值，单位为 CSS px。有限非负数（含 0）启用吸附，未设置或传入 null 时关闭。
-   * @supported h5
-   */
-  snapThresholdX?: number | null
-  /** Y 轴边界吸附阈值，单位为 CSS px，启用规则同 X 轴。
-   * @supported h5
-   */
-  snapThresholdY?: number | null
-  /** 位置变化时触发，H5 边界吸附期间的 source 为 `snap`。
-   * @supported weapp, alipay, swan, tt, qq, h5, ascf
+  /** 拖动过程中触发的事件
+   * @supported weapp, alipay, swan, tt, qq, ascf
    */
   onChange?: CommonEventFunction<MovableViewProps.onChangeEventDetail>
   /** 拖动结束触发的事件
@@ -142,8 +134,6 @@ declare namespace MovableViewProps {
     'out-of-bounds'
     /** 惯性 */
     friction
-    /** H5 边界吸附 */
-    snap
     /** setData */
     ''
   }

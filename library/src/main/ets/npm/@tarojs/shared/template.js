@@ -602,7 +602,6 @@ class TaroHooks extends Events {
     }
 }
 new TaroHooks({
-    getNativeScope: TaroHook(HOOK_TYPE.SINGLE, scope => scope),
     getMiniLifecycle: TaroHook(HOOK_TYPE.SINGLE, defaultConfig => defaultConfig),
     getMiniLifecycleImpl: TaroHook(HOOK_TYPE.SINGLE, function () {
         return this.call('getMiniLifecycle', defaultMiniLifecycle);
@@ -639,6 +638,7 @@ new TaroHooks({
     modifyPageObject: TaroHook(HOOK_TYPE.SINGLE),
     createPullDownComponent: TaroHook(HOOK_TYPE.SINGLE),
     getDOMNode: TaroHook(HOOK_TYPE.SINGLE),
+    getComponentDOMRoots: TaroHook(HOOK_TYPE.SINGLE),
     modifyHydrateData: TaroHook(HOOK_TYPE.SINGLE),
     transferHydrateData: TaroHook(HOOK_TYPE.SINGLE),
     modifySetAttrPayload: TaroHook(HOOK_TYPE.SINGLE),
