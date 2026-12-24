@@ -1,5 +1,23 @@
 # 变更记录
 
+## [4.4.0-alpha.2] - 2026-12-24
+
+### 🔧 Chores
+
+- **Plugin(release)**: 复用已验证的预发布标签校验和 Harmony 发布流程 --skip
+
+### ✨ Features
+
+- **Plugin(node)**: 将 Node.js 最低支持版本提升至 20.19.0
+
+### 🐛 Bug Fixes
+
+- **Plugin(h5)**: persist reactMeta across HMR factory re-execution (#19688)
+
+### 📝 Other Changes
+
+- **C-API**: Merge pull request #4 from ShaoGongBra/main
+
 ## [4.4.0-beta.8] - 2026-12-24
 
 ### 🐛 Bug Fixes
