@@ -1,5 +1,15 @@
 # 变更记录
 
+## [4.4.0-beta.8] - 2026-12-24
+
+### 🐛 Bug Fixes
+
+- **Plugin**: 补齐 OHPM 发布副本元数据并保留多行校验错误
+
+### 📝 Other Changes
+
+- **C-API**: Merge pull request #4 from ShaoGongBra/main
+
 ## [4.4.0-beta.7] - 2026-12-23
 
 ### 🐛 Bug Fixes

@@ -1421,7 +1421,7 @@ function equipCommonApis(taro, global, apis = {}) {
     taro.getAppInfo = function () {
         return {
             platform: "harmony" || 'MiniProgram',
-            taroVersion: "4.4.0-beta.7" || 'unknown',
+            taroVersion: "4.4.0-beta.8" || 'unknown',
             designWidth: taro.config.designWidth
         };
     };
