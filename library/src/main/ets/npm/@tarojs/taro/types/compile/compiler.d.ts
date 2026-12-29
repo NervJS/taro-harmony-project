@@ -6,9 +6,7 @@ export type CompilerViteTypes = 'vite'
 
 export type CompilerWebpackTypes = 'webpack5'
 
-export type CompilerRspackTypes = 'rspack'
-
-export type CompilerTypes = CompilerWebpackTypes | CompilerViteTypes | CompilerRspackTypes
+export type CompilerTypes = CompilerWebpackTypes | CompilerViteTypes
 
 interface IPrebundle {
   enable?: boolean
