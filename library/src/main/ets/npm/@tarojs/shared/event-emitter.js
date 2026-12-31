@@ -1,3 +1,5 @@
+// 记录 once 包装函数对应的原回调，仅模块内部可见，避免误匹配带有同名属性的普通监听器
+const onceCallbacks = new WeakMap();
 class Events {
     constructor(opts) {
         var _a;
@@ -45,6 +47,8 @@ class Events {
                 this.off(events, wrapper, context);
             }
         };
+        // 记录原回调，使 off(events, callback) 也能解绑通过 once 注册的监听器
+        onceCallbacks.set(wrapper, callback);
         this.on(events, wrapper, context);
         return this;
     }
@@ -73,7 +77,7 @@ class Events {
             while ((node = node.next) !== tail) {
                 const cb = node.callback;
                 const ctx = node.context;
-                if ((callback && cb !== callback) || (context && ctx !== context)) {
+                if ((callback && cb !== callback && onceCallbacks.get(cb) !== callback) || (context && ctx !== context)) {
                     this.on(event, cb, ctx);
                 }
             }

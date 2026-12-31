@@ -82,10 +82,11 @@ export declare class BaseTemplate {
     get isUseCompileMode(): boolean;
     set isUseXS(isUse: boolean);
     get isUseXS(): boolean;
-    private buildAttribute;
+    protected buildComponentAttrs(attrs: Attributes, nodeName: string, includeIds?: boolean): string;
     protected replacePropName(name: string, value: string, _componentName?: string, _componentAlias?: any): string;
     createMiniComponents(components: Components): Components;
     protected buildBaseTemplate(): string;
+    protected getThirdPartyAttrNames(attrs: Set<string>): string[];
     protected buildThirdPartyAttr(attrs: Set<string>, patcher?: Record<string, string>): string;
     protected buildComponentTemplate(comp: Component, level: number): string;
     private getChildrenTemplate;

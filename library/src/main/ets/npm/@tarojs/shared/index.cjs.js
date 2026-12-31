@@ -42,7 +42,7 @@ const RichText = {
     nodes: DEFAULT_EMPTY_ARRAY
 };
 const Text = Object.assign({ selectable: DEFAULT_FALSE, space: NO_DEFAULT_VALUE, decode: DEFAULT_FALSE }, touchEvents);
-const Button = Object.assign({ size: singleQuote('default'), type: NO_DEFAULT_VALUE, plain: DEFAULT_FALSE, disabled: NO_DEFAULT_VALUE, loading: DEFAULT_FALSE, 'form-type': NO_DEFAULT_VALUE, 'open-type': NO_DEFAULT_VALUE, 'hover-class': singleQuote('button-hover'), 'hover-stop-propagation': DEFAULT_FALSE, 'hover-start-time': '20', 'hover-stay-time': '70', name: NO_DEFAULT_VALUE, bindagreeprivacyauthorization: NO_DEFAULT_VALUE }, touchEvents);
+const Button = Object.assign({ size: singleQuote('default'), type: NO_DEFAULT_VALUE, plain: DEFAULT_FALSE, disabled: NO_DEFAULT_VALUE, loading: DEFAULT_FALSE, 'form-type': NO_DEFAULT_VALUE, 'open-type': NO_DEFAULT_VALUE, 'hover-class': singleQuote('button-hover'), 'hover-stop-propagation': DEFAULT_FALSE, 'hover-start-time': '20', 'hover-stay-time': '70', name: NO_DEFAULT_VALUE, bindAgreePrivacyAuthorization: NO_DEFAULT_VALUE }, touchEvents);
 const Checkbox = {
     value: NO_DEFAULT_VALUE,
     disabled: NO_DEFAULT_VALUE,
@@ -479,6 +479,8 @@ const UNITLESS_PROPERTIES_SET = new Set([
     'stroke-width',
 ]);
 
+// 记录 once 包装函数对应的原回调，仅模块内部可见，避免误匹配带有同名属性的普通监听器
+const onceCallbacks = new WeakMap();
 class Events {
     constructor(opts) {
         var _a;
@@ -526,6 +528,8 @@ class Events {
                 this.off(events, wrapper, context);
             }
         };
+        // 记录原回调，使 off(events, callback) 也能解绑通过 once 注册的监听器
+        onceCallbacks.set(wrapper, callback);
         this.on(events, wrapper, context);
         return this;
     }
@@ -554,7 +558,7 @@ class Events {
             while ((node = node.next) !== tail) {
                 const cb = node.callback;
                 const ctx = node.context;
-                if ((callback && cb !== callback) || (context && ctx !== context)) {
+                if ((callback && cb !== callback && onceCallbacks.get(cb) !== callback) || (context && ctx !== context)) {
                     this.on(event, cb, ctx);
                 }
             }
@@ -767,6 +771,7 @@ class TaroHooks extends Events {
     }
 }
 const hooks = new TaroHooks({
+    getNativeScope: TaroHook(exports.HOOK_TYPE.SINGLE, scope => scope),
     getMiniLifecycle: TaroHook(exports.HOOK_TYPE.SINGLE, defaultConfig => defaultConfig),
     getMiniLifecycleImpl: TaroHook(exports.HOOK_TYPE.SINGLE, function () {
         return this.call('getMiniLifecycle', defaultMiniLifecycle);
@@ -889,7 +894,7 @@ const hasOwn = (val, key) => hasOwnProperty.call(val, key);
  */
 function ensure(condition, msg) {
     if (!condition) {
-        if ("development" !== 'production') {
+        if ("production" !== 'production') {
             const reportIssue = '\n如有疑问，请提交 issue 至：https://github.com/nervjs/taro/issues';
             throw new Error(msg + reportIssue);
         }
@@ -899,7 +904,7 @@ function ensure(condition, msg) {
     }
 }
 function warn(condition, msg) {
-    if ("development" !== 'production') {
+    if ("production" !== 'production') {
         if (condition) {
             console.warn(`[taro warn] ${msg}`);
         }
@@ -1195,7 +1200,7 @@ function getCanIUseWebp(taro) {
         var _a;
         const res = (_a = taro.getSystemInfoSync) === null || _a === void 0 ? void 0 : _a.call(taro);
         if (!res) {
-            if ("development" !== 'production') {
+            if ("production" !== 'production') {
                 console.error('不支持 API canIUseWebp');
             }
             return false;
@@ -1244,6 +1249,25 @@ function getNormalRequest(global) {
         return p;
     };
 }
+// Only native selector/id scope parameters with verified weapp contracts.
+const nativeScopeApis = new Set([
+    'createCanvasContext', 'canvasToTempFilePath', 'canvasPutImageData', 'canvasGetImageData',
+    'createAudioContext', 'createVideoContext', 'createMapContext', 'createLivePlayerContext'
+]);
+const scopedQueries = new WeakSet();
+function resolveNativeScopeArgs(api, args) {
+    if ("harmony_cpp" !== 'weapp')
+        return args;
+    const index = api === 'createIntersectionObserver' ? 0 : nativeScopeApis.has(api) ? 1 : -1;
+    if (index < 0 || args.length <= index)
+        return args;
+    const scope = hooks.call('getNativeScope', args[index]);
+    if (scope === args[index])
+        return args;
+    const resolved = args.slice();
+    resolved[index] = scope;
+    return resolved;
+}
 function processApis(taro, global, config = {}) {
     const patchNeedPromiseApis = config.needPromiseApis || [];
     const _needPromiseApis = new Set([...patchNeedPromiseApis, ...needPromiseApis]);
@@ -1273,7 +1297,7 @@ function processApis(taro, global, config = {}) {
                 // 第一个参数 options 为字符串，单独处理
                 if (typeof options === 'string') {
                     if (args.length) {
-                        return global[key](options, ...args);
+                        return global[key](...resolveNativeScopeArgs(key, [options, ...args]));
                     }
                     return global[key](options);
                 }
@@ -1313,12 +1337,17 @@ function processApis(taro, global, config = {}) {
                         var _a;
                         (_a = options.complete) === null || _a === void 0 ? void 0 : _a.call(options, res);
                     };
-                    if (args.length) {
-                        task = global[key](obj, ...args);
+                    let nativeArgs;
+                    try {
+                        nativeArgs = resolveNativeScopeArgs(key, [obj, ...args]);
                     }
-                    else {
-                        task = global[key](obj);
+                    catch (error) {
+                        const result = { errMsg: `${key}:fail ${error instanceof Error ? error.message : error}` };
+                        obj.fail(result);
+                        obj.complete(result);
+                        return;
                     }
+                    task = global[key](...nativeArgs);
                 });
                 // 给 promise 对象挂载属性
                 if (['uploadFile', 'downloadFile'].includes(key)) {
@@ -1353,6 +1382,7 @@ function processApis(taro, global, config = {}) {
             }
             if (isFunction(global[key])) {
                 taro[key] = (...args) => {
+                    args = resolveNativeScopeArgs(key, args);
                     if (config.handleSyncApis) {
                         return config.handleSyncApis(key, global, args);
                     }
@@ -1397,7 +1427,7 @@ function equipCommonApis(taro, global, apis = {}) {
     taro.getAppInfo = function () {
         return {
             platform: "harmony" || 'MiniProgram',
-            taroVersion: "4.4.0-alpha.3" || 'unknown',
+            taroVersion: "4.4.0" || 'unknown',
             designWidth: taro.config.designWidth
         };
     };
@@ -1419,15 +1449,884 @@ function equipTaskMethodsIntoPromise(task, promise) {
         }
     });
 }
+// A native factory can return the same object again. Each method needs only one nextTick.
+const delayedMethods = {
+    exec: new WeakSet(),
+    observe: new WeakSet()
+};
 function delayRef(taro, global, name, method) {
     return function (...args) {
-        const res = global[name](...args);
+        const res = global[name](...resolveNativeScopeArgs(name, args));
+        if ("harmony_cpp" === 'weapp' && name === 'createSelectorQuery' && isFunction(res.in) && !scopedQueries.has(res)) {
+            const rawIn = res.in;
+            res.in = function (...scopeArgs) {
+                if (scopeArgs.length)
+                    scopeArgs[0] = hooks.call('getNativeScope', scopeArgs[0]);
+                return rawIn.apply(this, scopeArgs);
+            };
+            scopedQueries.add(res);
+        }
+        const wrapped = delayedMethods[method];
+        if (wrapped.has(res))
+            return res;
         const raw = res[method].bind(res);
         res[method] = function (...methodArgs) {
             taro.nextTick(() => raw(...methodArgs));
         };
+        wrapped.add(res);
         return res;
     };
+}
+
+// Computed styles can report transforms even on boxes that do not apply them.
+function hasTransformBox(node, display) {
+    if (display === 'inline' && node.namespaceURI === 'http://www.w3.org/1999/xhtml') {
+        // Text fragments have neither a client box nor a scrollable area.
+        // An atomic inline can transform its own box and its rendered descendants.
+        return node.clientWidth > 0 || node.clientHeight > 0 || node.scrollWidth > 0 || node.scrollHeight > 0;
+    }
+    return display !== 'contents' && display !== 'table-column' && display !== 'table-column-group';
+}
+function composedParent(node) {
+    const parent = node.parentNode;
+    return node.assignedSlot || node.parentElement || ((parent === null || parent === void 0 ? void 0 : parent.nodeType) === 11 ? parent.host : null);
+}
+// Computed percentages and calc() expressions need a length basis. Resolve
+// mixed values as a CSS inset so negative translations are preserved.
+function cssLength(doc, value, extent) {
+    var _a;
+    if (!value || value === 'auto')
+        return 0;
+    if (value.endsWith('%'))
+        return extent * parseFloat(value) / 100;
+    if (!value.includes('('))
+        return parseFloat(value) || 0;
+    const host = doc.createElement('div');
+    const probe = host.appendChild(doc.createElement('div'));
+    host.style.cssText = `all:initial;position:fixed;visibility:hidden;pointer-events:none;contain:strict;width:${extent}px;height:0;left:0;top:0`;
+    probe.style.cssText = 'all:initial;position:absolute';
+    probe.style.left = value;
+    if (!probe.style.left)
+        return 0;
+    (doc.body || doc.documentElement).appendChild(host);
+    try {
+        return parseFloat(((_a = doc.defaultView) === null || _a === void 0 ? void 0 : _a.getComputedStyle(probe).left) || '') || 0;
+    }
+    finally {
+        host.remove();
+    }
+}
+function translateParts(value) {
+    if (!value || value === 'none')
+        return [];
+    // Only spaces outside CSS functions separate translation components.
+    const parts = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < value.length; i++) {
+        if (value[i] === '(')
+            depth++;
+        if (value[i] === ')')
+            depth--;
+        if (value[i] === ' ' && depth === 0) {
+            parts.push(value.slice(start, i));
+            start = i + 1;
+        }
+    }
+    parts.push(value.slice(start));
+    return parts;
+}
+function layoutZoom(css) {
+    var _a;
+    return parseFloat(((_a = css === null || css === void 0 ? void 0 : css.getPropertyValue) === null || _a === void 0 ? void 0 : _a.call(css, 'zoom')) || '') || 1;
+}
+function transformMatrix(transform) {
+    if (transform === null || transform === void 0 ? void 0 : transform.startsWith('matrix'))
+        return transform.slice(transform.indexOf('(') + 1, -1).split(',').map(Number);
+}
+// Apply the same CSS transform order to direction vectors and local corners.
+// Translations cancel for directions. Points also need the perspective divide.
+function transformVectors(vectors, style, zoom = 1, points = false) {
+    const m = transformMatrix(style === null || style === void 0 ? void 0 : style.transform);
+    if (m) {
+        for (const vector of vectors) {
+            const [x, y, z] = vector;
+            if (m.length === 16) {
+                const w = points ? m[3] * x + m[7] * y + m[11] * z + m[15] : 1;
+                for (let i = 0; i < 3; i++) {
+                    vector[i] = (m[i] * x + m[4 + i] * y + m[8 + i] * z + (points ? m[12 + i] : 0)) / w;
+                }
+            }
+            else if (m.length === 6) {
+                vector[0] = m[0] * x + m[2] * y + (points ? m[4] : 0);
+                vector[1] = m[1] * x + m[3] * y + (points ? m[5] : 0);
+            }
+        }
+    }
+    function prepend(colX, colY, colZ = [0, 0, 1]) {
+        for (const axis of vectors) {
+            const [x, y, z] = axis;
+            for (let i = 0; i < 3; i++)
+                axis[i] = colX[i] * x + colY[i] * y + colZ[i] * z;
+        }
+    }
+    if ((style === null || style === void 0 ? void 0 : style.scale) && style.scale !== 'none') {
+        const [sx, sy = sx, sz = 1] = style.scale.split(' ').map(Number);
+        prepend([sx * zoom, 0, 0], [0, sy * zoom, 0], [0, 0, sz]);
+    }
+    else if (zoom !== 1) {
+        prepend([zoom, 0, 0], [0, zoom, 0]);
+    }
+    if ((style === null || style === void 0 ? void 0 : style.rotate) && style.rotate !== 'none') {
+        // Computed rotate is an optional axis (keyword or vector) and degrees.
+        const parts = style.rotate.split(' ');
+        const angle = Number.parseFloat(parts.pop()) * Math.PI / 180;
+        const axis = parts.length === 3 ? parts.map(Number)
+            : parts[0] === 'x' ? [1, 0, 0] : parts[0] === 'y' ? [0, 1, 0] : [0, 0, 1];
+        const length = Math.hypot(...axis);
+        if (length) {
+            const [x, y, z] = axis.map(n => n / length);
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            const k = 1 - cos;
+            // Axis-angle rotation, with depth retained for preserve-3d ancestors.
+            prepend([cos + x * x * k, x * y * k + z * sin, x * z * k - y * sin], [x * y * k - z * sin, cos + y * y * k, y * z * k + x * sin], [x * z * k + y * sin, y * z * k - x * sin, cos + z * z * k]);
+        }
+    }
+    return (m === null || m === void 0 ? void 0 : m.length) === 16 && !!(m[3] || m[7] || m[11] || m[15] !== 1);
+}
+function scrollTransform(element, css, stopBefore, transformElement = hasTransformBox(element, css === null || css === void 0 ? void 0 : css.display)) {
+    const view = element.ownerDocument.defaultView;
+    const horizontal = [1, 0, 0];
+    const vertical = [0, 1, 0];
+    let perspective = false;
+    let node = element;
+    while (node && node !== stopBefore) {
+        const computed = node === element ? css : view === null || view === void 0 ? void 0 : view.getComputedStyle(node);
+        const transformable = node === element ? transformElement : hasTransformBox(node, computed === null || computed === void 0 ? void 0 : computed.display);
+        const style = transformable ? computed : undefined;
+        if (node !== element && (style === null || style === void 0 ? void 0 : style.perspective) && style.perspective !== 'none')
+            perspective = true;
+        if ((style === null || style === void 0 ? void 0 : style.transformStyle) !== 'preserve-3d') {
+            horizontal[2] = 0;
+            vertical[2] = 0;
+        }
+        // Layout zoom also applies to non-replaced inline wrappers.
+        const zoom = layoutZoom(computed);
+        if (transformVectors([horizontal, vertical], style, zoom))
+            perspective = true;
+        node = composedParent(node);
+    }
+    return { a: horizontal[0], b: horizontal[1], c: vertical[0], d: vertical[1], perspective };
+}
+// Keep fractional pixels before scaling, but trust the layout box when a
+// scrollbar or a non-pixel size makes the computed dimensions disagree.
+function borderBoxSize(element, css) {
+    var _a, _b;
+    const px = (value) => Number.parseFloat(value) || 0;
+    const borderBox = (css === null || css === void 0 ? void 0 : css.boxSizing) === 'border-box';
+    let width = element.offsetWidth;
+    let height = element.offsetHeight;
+    if ((_a = css === null || css === void 0 ? void 0 : css.width) === null || _a === void 0 ? void 0 : _a.endsWith('px')) {
+        const extra = borderBox ? 0 : px(css.paddingLeft) + px(css.paddingRight) + px(css.borderLeftWidth) + px(css.borderRightWidth);
+        const resolved = px(css.width) + extra;
+        if (Math.abs(resolved - width) <= 0.5)
+            width = resolved;
+    }
+    if ((_b = css === null || css === void 0 ? void 0 : css.height) === null || _b === void 0 ? void 0 : _b.endsWith('px')) {
+        const extra = borderBox ? 0 : px(css.paddingTop) + px(css.paddingBottom) + px(css.borderTopWidth) + px(css.borderBottomWidth);
+        const resolved = px(css.height) + extra;
+        if (Math.abs(resolved - height) <= 0.5)
+            height = resolved;
+    }
+    return { width, height };
+}
+// Walk layout boxes inside the port. Screen rectangles lose the depth needed
+// to undo perspective. Project the four corners locally without changing any
+// ancestor's transform, scroll range or in-flight scroll.
+function projectedRect(container, target, style) {
+    const view = container.ownerDocument.defaultView;
+    const { width, height } = borderBoxSize(target, style);
+    const corners = [[0, 0, 0], [width, 0, 0], [0, height, 0], [width, height, 0]];
+    let node = target;
+    while (node !== container) {
+        const css = view === null || view === void 0 ? void 0 : view.getComputedStyle(node);
+        const parent = node.offsetParent;
+        if (!parent)
+            return;
+        // Each intervening scroll offset is in that wrapper's CSS pixels. Subtract
+        // it before applying the wrapper's zoom, even when it is statically positioned.
+        const outside = !container.contains(parent);
+        if (outside && parent !== container.offsetParent)
+            return;
+        const next = outside ? container : parent;
+        let zoom = layoutZoom(css);
+        let x = node.offsetLeft * zoom;
+        let y = node.offsetTop * zoom;
+        for (let p = composedParent(node); p && p !== next; p = composedParent(p)) {
+            const scale = layoutZoom(view === null || view === void 0 ? void 0 : view.getComputedStyle(p));
+            x = (x - p.scrollLeft) * scale;
+            y = (y - p.scrollTop) * scale;
+            zoom *= scale;
+        }
+        x += (outside ? -container.offsetLeft : next.clientLeft) - next.scrollLeft;
+        y += (outside ? -container.offsetTop : next.clientTop) - next.scrollTop;
+        const [ox, oy, oz = 0] = ((css === null || css === void 0 ? void 0 : css.transformOrigin) || '0 0').split(' ').map(parseFloat);
+        const projection = view === null || view === void 0 ? void 0 : view.getComputedStyle(next);
+        const distance = parseFloat((projection === null || projection === void 0 ? void 0 : projection.perspective) || '');
+        const [px, py] = ((projection === null || projection === void 0 ? void 0 : projection.perspectiveOrigin) || '0 0').split(' ').map(parseFloat);
+        const [tx, ty, tz] = translateParts(css === null || css === void 0 ? void 0 : css.translate);
+        const box = borderBoxSize(node, css);
+        x += (ox + cssLength(node.ownerDocument, tx, box.width)) * zoom;
+        y += (oy + cssLength(node.ownerDocument, ty, box.height)) * zoom;
+        const depth = oz + cssLength(node.ownerDocument, tz, 0);
+        for (const p of corners) {
+            p[0] -= ox;
+            p[1] -= oy;
+            p[2] -= oz;
+        }
+        transformVectors(corners, css, 1, true);
+        for (const point of corners) {
+            const [left, top] = point;
+            const z = (point[2] + depth) * zoom;
+            const w = distance ? 1 - z / distance : 1;
+            point[0] = px + (x + left * zoom - px) / w;
+            point[1] = py + (y + top * zoom - py) / w;
+            point[2] = (projection === null || projection === void 0 ? void 0 : projection.transformStyle) === 'preserve-3d' ? z / w : 0;
+        }
+        node = next;
+    }
+    const xs = corners.map(p => p[0]);
+    const ys = corners.map(p => p[1]);
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    if (corners.every(p => p.every(Number.isFinite))) {
+        return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+    }
+}
+// SVG graphics lack offsetParent. Compare their CTM to an empty SVG viewport
+// at the scroll origin, so browser viewBox and intermediate transforms cancel.
+function svgRect(container, target, css) {
+    if (!target.getScreenCTM || !target.getBBox)
+        return;
+    const doc = container.ownerDocument;
+    const marker = doc.createElement('div');
+    marker.style.cssText = 'all:initial;position:absolute;left:0;top:0;width:0;height:0;contain:strict;visibility:hidden;pointer-events:none';
+    const origin = marker.appendChild(doc.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+    origin.style.cssText = 'all:initial;display:block;width:0;height:0';
+    container.appendChild(marker);
+    try {
+        const base = origin.getScreenCTM();
+        const screen = target.getScreenCTM();
+        if (!base || !screen || !(base.a * base.d - base.b * base.c))
+            return;
+        let matrix = base.inverse().multiply(screen);
+        const viewport = target.localName === 'svg' && !target.ownerSVGElement;
+        if (viewport) {
+            const ctm = target.getCTM();
+            if (!ctm || !(ctm.a * ctm.d - ctm.b * ctm.c))
+                return;
+            matrix = matrix.multiply(ctm.inverse());
+        }
+        const box = viewport
+            ? { x: 0, y: 0, width: parseFloat((css === null || css === void 0 ? void 0 : css.width) || ''), height: parseFloat((css === null || css === void 0 ? void 0 : css.height) || '') }
+            : target.getBBox();
+        const { a, b, c, d, e, f } = matrix;
+        const left = e + a * box.x + c * box.y + Math.min(0, a * box.width) + Math.min(0, c * box.height);
+        const top = f + b * box.x + d * box.y + Math.min(0, b * box.width) + Math.min(0, d * box.height);
+        const width = Math.abs(a * box.width) + Math.abs(c * box.height);
+        const height = Math.abs(b * box.width) + Math.abs(d * box.height);
+        if (![left, top, width, height].every(Number.isFinite))
+            return;
+        // A static port shares its offset parent with the absolute marker.
+        if (marker.offsetParent !== container)
+            return { left: left - container.offsetLeft, top: top - container.offsetTop, width, height };
+        return { left: left + container.clientLeft - container.scrollLeft, top: top + container.clientTop - container.scrollTop, width, height };
+    }
+    finally {
+        marker.remove();
+    }
+}
+function localAnchorRect(container, target, css, targetStyle) {
+    var _a, _b, _c;
+    const { a, b, c, d, perspective } = scrollTransform(container, css);
+    const pending = { left: undefined, top: undefined, width: 0, height: 0 };
+    const html = target;
+    if ((perspective || b || c) && !Number.isFinite(html.offsetWidth)) {
+        return (_a = svgRect(container, target, targetStyle)) !== null && _a !== void 0 ? _a : pending;
+    }
+    if (perspective)
+        return (_b = projectedRect(container, html, targetStyle)) !== null && _b !== void 0 ? _b : pending;
+    const outer = container.getBoundingClientRect();
+    const inner = target.getBoundingClientRect();
+    if (!b && !c) {
+        // A collapsed axis has a client rect but no usable screen distance.
+        return {
+            left: Math.abs(a) > Number.EPSILON ? (a > 0 ? inner.left - outer.left : inner.right - outer.right) / a : undefined,
+            top: Math.abs(d) > Number.EPSILON ? (d > 0 ? inner.top - outer.top : inner.bottom - outer.bottom) / d : undefined,
+            width: a ? inner.width / Math.abs(a) : 0,
+            height: d ? inner.height / Math.abs(d) : 0,
+        };
+    }
+    // An axis-aligned bounding box keeps the projected center even when its
+    // corners are rotated. Invert the center displacement in scrollport space.
+    const dx = inner.left - outer.left + (inner.width - outer.width) / 2;
+    const dy = inner.top - outer.top + (inner.height - outer.height) / 2;
+    const det = a * d - b * c;
+    // Project both edges into the scrollport before taking their bounding box.
+    // The center already accounts for translation and transform origins.
+    const transformTarget = hasTransformBox(target, targetStyle === null || targetStyle === void 0 ? void 0 : targetStyle.display);
+    let local = scrollTransform(target, targetStyle, container, transformTarget);
+    if (local.perspective || ((css === null || css === void 0 ? void 0 : css.perspective) && css.perspective !== 'none')) {
+        return (_c = projectedRect(container, html, targetStyle)) !== null && _c !== void 0 ? _c : pending;
+    }
+    const port = borderBoxSize(container, css);
+    // A rendered point stays a point under an invertible transform, even when
+    // an empty inline fragment reports a nonzero offsetWidth.
+    const box = inner.width === 0 && inner.height === 0 && det !== 0
+        ? { width: 0, height: 0 }
+        : borderBoxSize(html, targetStyle);
+    // Border-only and subpixel controls can have zero integer client dimensions.
+    // In that case compare both projections with the actual screen bounds.
+    if (!transformTarget && (targetStyle === null || targetStyle === void 0 ? void 0 : targetStyle.display) === 'inline' &&
+        [targetStyle.transform, targetStyle.scale, targetStyle.rotate].some(value => value && value !== 'none')) {
+        const error = (m) => {
+            const w = Math.abs(a * m.a + c * m.b) * box.width + Math.abs(a * m.c + c * m.d) * box.height;
+            const h = Math.abs(b * m.a + d * m.b) * box.width + Math.abs(b * m.c + d * m.d) * box.height;
+            return Math.abs(w - inner.width) + Math.abs(h - inner.height);
+        };
+        const transformed = scrollTransform(target, targetStyle, container, true);
+        if (error(transformed) < error(local))
+            local = transformed;
+    }
+    const width = Math.abs(local.a) * box.width + Math.abs(local.c) * box.height;
+    const height = Math.abs(local.b) * box.width + Math.abs(local.d) * box.height;
+    // If exactly one projected axis vanishes, the other is still measurable.
+    const x = a * a + b * b;
+    const y = c * c + d * d;
+    const collapsedX = x <= Math.pow(Number.EPSILON, 2);
+    const collapsedY = y <= Math.pow(Number.EPSILON, 2);
+    let left;
+    let top;
+    if (collapsedX || collapsedY) {
+        if (!collapsedX)
+            left = (a * dx + b * dy) / x;
+        if (!collapsedY)
+            top = (c * dx + d * dy) / y;
+    }
+    else if (Math.abs(det) > Number.EPSILON * Math.sqrt(x * y)) {
+        left = (d * dx - c * dy) / det;
+        top = (a * dy - b * dx) / det;
+    }
+    return {
+        left: left === undefined ? undefined : left + (port.width - width) / 2,
+        top: top === undefined ? undefined : top + (port.height - height) / 2,
+        width,
+        height,
+    };
+}
+
+function scrollContainerTo(container, position) {
+    var _a;
+    // SelectorQuery can replace the instance method with the mini-program adapter.
+    const nativeScrollTo = (_a = container.ownerDocument.defaultView) === null || _a === void 0 ? void 0 : _a.HTMLElement.prototype.scrollTo;
+    if (nativeScrollTo)
+        nativeScrollTo.call(container, position);
+    else
+        container.scrollTo(position);
+}
+/** Interrupt a native anchor animation while its replacement has no layout box. */
+function stopNativeScrollAnchor(container) {
+    scrollContainerTo(container, {
+        left: container.scrollLeft,
+        top: container.scrollTop,
+        behavior: 'instant',
+    });
+}
+function anchorPosition(container, target, options) {
+    const { offset, scrollX, scrollY, alignment, behavior } = options;
+    const view = container.ownerDocument.defaultView;
+    const css = view === null || view === void 0 ? void 0 : view.getComputedStyle(container);
+    const targetStyle = view === null || view === void 0 ? void 0 : view.getComputedStyle(target);
+    const rect = localAnchorRect(container, target, css, targetStyle);
+    function delta(start, size, extent, align) {
+        if (align === 'center')
+            return start - (extent - size) / 2;
+        if (align === 'end')
+            return start - extent + size;
+        if (align === 'nearest') {
+            if (start >= 0 && start + size <= extent)
+                return 0;
+            if (start < 0 && start + size > extent)
+                return 0;
+            return (start < 0 && size <= extent) || (start >= 0 && size > extent) ? start : start + size - extent;
+        }
+        return start;
+    }
+    const scrollPadding = (value, extent) => Math.max(0, cssLength(container.ownerDocument, value, extent));
+    const margin = (value) => Number.parseFloat(value || '') || 0;
+    const position = { behavior };
+    if (scrollY && options.top !== undefined) {
+        position.top = options.top;
+    }
+    else if (scrollY && rect.top !== undefined) {
+        const top = scrollPadding(css === null || css === void 0 ? void 0 : css.scrollPaddingTop, container.clientHeight);
+        const bottom = scrollPadding(css === null || css === void 0 ? void 0 : css.scrollPaddingBottom, container.clientHeight);
+        const marginStart = margin(targetStyle === null || targetStyle === void 0 ? void 0 : targetStyle.scrollMarginTop);
+        const marginEnd = margin(targetStyle === null || targetStyle === void 0 ? void 0 : targetStyle.scrollMarginBottom);
+        position.top = container.scrollTop + delta(rect.top - container.clientTop - top - marginStart + offset, rect.height + marginStart + marginEnd, Math.max(0, container.clientHeight - top - bottom), alignment || 'center');
+    }
+    if (scrollX && options.left !== undefined) {
+        position.left = options.left;
+    }
+    else if (scrollX && rect.left !== undefined) {
+        let inline = alignment || 'start';
+        const rtl = (inline === 'start' || inline === 'end') &&
+            (css === null || css === void 0 ? void 0 : css.direction) === 'rtl';
+        if (rtl)
+            inline = inline === 'start' ? 'end' : 'start';
+        const left = scrollPadding(css === null || css === void 0 ? void 0 : css.scrollPaddingLeft, container.clientWidth);
+        const right = scrollPadding(css === null || css === void 0 ? void 0 : css.scrollPaddingRight, container.clientWidth);
+        const marginStart = margin(targetStyle === null || targetStyle === void 0 ? void 0 : targetStyle.scrollMarginLeft);
+        const marginEnd = margin(targetStyle === null || targetStyle === void 0 ? void 0 : targetStyle.scrollMarginRight);
+        position.left = container.scrollLeft + delta(rect.left - container.clientLeft - left - marginStart + offset, rect.width + marginStart + marginEnd, Math.max(0, container.clientWidth - left - right), inline);
+    }
+    return position;
+}
+/** Scroll only the supplied container. Retry just the axes that could not be measured. */
+function scrollIntoViewWithOffset(container, target, options) {
+    const position = anchorPosition(container, target, options);
+    const { left, top, behavior } = position;
+    const { scrollX, scrollY } = options;
+    const pending = { left: scrollX && left === undefined, top: scrollY && top === undefined };
+    const deferred = pending.left || pending.top ? pending : undefined;
+    if (left === undefined && top === undefined)
+        return deferred;
+    // A native smooth scroll couples the axes. Independent animations let a new
+    // coordinate replace one destination without stopping the other.
+    if (behavior === 'smooth' && options.animateAxes && scrollX && scrollY &&
+        (deferred || left !== container.scrollLeft || top !== container.scrollTop)) {
+        options.animateAxes(left, top);
+        return deferred;
+    }
+    scrollContainerTo(container, position);
+    return deferred;
+}
+
+const axes = ['top', 'left'];
+const property = { top: 'scrollTop', left: 'scrollLeft' };
+const inputEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+function hiddenAnchor(el, target) {
+    var _a, _b;
+    return ((_a = target.getClientRects) === null || _a === void 0 ? void 0 : _a.call(target).length) === 0 || ((_b = el.getClientRects) === null || _b === void 0 ? void 0 : _b.call(el).length) === 0;
+}
+// Measure in content coordinates so scrolling itself doesn't count as layout.
+function anchorLayout(el, target) {
+    var _a, _b;
+    const view = el.ownerDocument.defaultView;
+    const rect = localAnchorRect(el, target, view === null || view === void 0 ? void 0 : view.getComputedStyle(el), view === null || view === void 0 ? void 0 : view.getComputedStyle(target));
+    return {
+        top: ((_a = rect.top) !== null && _a !== void 0 ? _a : NaN) + el.scrollTop,
+        left: ((_b = rect.left) !== null && _b !== void 0 ? _b : NaN) + el.scrollLeft,
+        height: rect.height,
+        width: rect.width,
+        clientHeight: el.clientHeight,
+        clientWidth: el.clientWidth,
+        scrollHeight: el.scrollHeight,
+        scrollWidth: el.scrollWidth,
+    };
+}
+// A visible anchor may be clamped at mount. Revisit only axes whose layout
+// changed, without reversing subsequent scrolling.
+function captureLayout(el, target, animated) {
+    const before = anchorLayout(el, target);
+    const { scrollTop, scrollLeft } = el;
+    return (node, requested) => {
+        const after = anchorLayout(el, node);
+        return {
+            top: requested.top && (animated || el.scrollTop === scrollTop) &&
+                (before.clientHeight !== after.clientHeight || before.scrollHeight !== after.scrollHeight ||
+                    Math.abs(before.top - after.top) >= 0.5 || before.height !== after.height),
+            left: requested.left && (animated || el.scrollLeft === scrollLeft) &&
+                (before.clientWidth !== after.clientWidth || before.scrollWidth !== after.scrollWidth ||
+                    Math.abs(before.left - after.left) >= 0.5 || before.width !== after.width),
+        };
+    };
+}
+/** Match a literal ID locally, keeping the legacy document fallback for native scrolling. */
+function findScrollAnchor(container, id, localOnly) {
+    if (!id)
+        return;
+    const target = container.ownerDocument.getElementById(id);
+    if (target && target !== container && container.contains(target))
+        return target;
+    // Another ScrollView can use the same ID. Only scan descendants on a lookup miss.
+    const local = Array.from(container.querySelectorAll('[id]')).find(node => node.id === id);
+    return local !== null && local !== void 0 ? local : (localOnly ? undefined : target);
+}
+/** Allow replacement nodes in the original ScrollView, even if the ID is reused elsewhere. */
+function captureScrollAnchorScope(container, target, native) {
+    const owner = (node) => { var _a; return (_a = node.parentElement) === null || _a === void 0 ? void 0 : _a.closest('taro-scroll-view-core, .taro-scroll'); };
+    // A target missing at dispatch time may only appear in the requesting view.
+    const originalOwner = target ? owner(target) : container;
+    const local = !target || container.contains(target);
+    // Native scrollIntoView can scroll ordinary overflow boxes between the target
+    // and its owner. A delayed lookup must not pick up another box's copy of the ID.
+    const scrollParents = (node) => {
+        var _a;
+        const parents = [];
+        for (let p = node.parentElement; p && p !== container && p.nodeType === 1; p = p.parentElement) {
+            const css = (_a = container.ownerDocument.defaultView) === null || _a === void 0 ? void 0 : _a.getComputedStyle(p);
+            if (css && [css.overflow, css.overflowX, css.overflowY].some(value => /auto|scroll|hidden|overlay/.test(value)))
+                parents.push(p);
+        }
+        return parents;
+    };
+    const original = native && target ? scrollParents(target) : undefined;
+    return (node) => {
+        if (container.contains(node) !== local || owner(node) !== originalOwner)
+            return false;
+        if (!original)
+            return true;
+        const current = scrollParents(node);
+        return current.length === original.length && current.every((p, i) => p === original[i]);
+    };
+}
+/** One destination per axis and one layout retry per scrollport. */
+class ScrollController {
+    constructor(el, options) {
+        this.motions = {};
+        this.userAxes = new Set();
+        this.onScrollEnd = () => { this.nativeSmooth = undefined; };
+        this.onInput = () => {
+            var _a;
+            // Keep interrupted axes across toggles until a coordinate or new anchor takes over.
+            for (const axis of axes) {
+                if ((_a = this.pending) === null || _a === void 0 ? void 0 : _a.axes[axis])
+                    this.userAxes.add(axis);
+            }
+            this.clearPending();
+            this.syncRetry();
+        };
+        this.el = el;
+        this.options = options;
+        el.addEventListener('scrollend', this.onScrollEnd);
+    }
+    get deferred() {
+        var _a, _b;
+        return ((_a = this.pending) === null || _a === void 0 ? void 0 : _a.recheck) ? undefined : (_b = this.pending) === null || _b === void 0 ? void 0 : _b.axes;
+    }
+    capture(id) {
+        const find = () => findScrollAnchor(this.el, id, this.options().offset != null);
+        const matches = captureScrollAnchorScope(this.el, find(), this.options().offset == null);
+        return () => {
+            const target = find();
+            return target && matches(target) ? target : undefined;
+        };
+    }
+    needsNativeDestination(axis) {
+        return !!this.nativeSmooth && !this.motions[axis];
+    }
+    stop(axis) {
+        const motion = this.motions[axis];
+        if ((motion === null || motion === void 0 ? void 0 : motion.timer) !== undefined)
+            clearTimeout(motion.timer);
+        if ((motion === null || motion === void 0 ? void 0 : motion.frame) !== undefined && typeof cancelAnimationFrame === 'function')
+            cancelAnimationFrame(motion.frame);
+        delete this.motions[axis];
+    }
+    // Inspect the final axes after rendering. During a swap both may briefly be off.
+    setAxis(axis, enabled) {
+        if (!enabled)
+            this.stop(axis);
+        if (this.pending)
+            this.pending.axes[axis] = enabled;
+    }
+    queueAnchor(pending) {
+        this.pending = pending;
+        for (const event of inputEvents)
+            this.el.addEventListener(event, this.onInput, { passive: true });
+        return pending;
+    }
+    clearPending() {
+        if (!this.pending)
+            return;
+        for (const event of inputEvents)
+            this.el.removeEventListener(event, this.onInput);
+        this.pending = undefined;
+    }
+    cancelAnchor() {
+        var _a;
+        this.clearPending();
+        this.userAxes.clear();
+        // Single-axis offsets use the browser's scrollTo animation.
+        if (this.nativeSmooth === 'scrollTo' && this.el.isConnected) {
+            stopNativeScrollAnchor(this.el);
+            this.nativeSmooth = undefined;
+        }
+        for (const axis of axes) {
+            if ((_a = this.motions[axis]) === null || _a === void 0 ? void 0 : _a.anchor)
+                this.stop(axis);
+        }
+        this.syncRetry();
+    }
+    disconnect() {
+        this.el.removeEventListener('scrollend', this.onScrollEnd);
+        for (const axis of axes)
+            this.stop(axis);
+        this.cancelAnchor();
+        this.nativeSmooth = undefined;
+    }
+    retryAnchor() {
+        if (!this.pending)
+            return;
+        const { find, axes, recheck, wasHidden } = this.pending;
+        const target = find();
+        // Restoring layout can move the viewport via browser scroll anchoring.
+        // Keep listening for input and remeasure only axes still owned by the anchor.
+        if (target && hiddenAnchor(this.el, target)) {
+            this.pending.wasHidden = true;
+            return;
+        }
+        this.clearPending();
+        if (target) {
+            const changed = typeof recheck === 'function' && !wasHidden ? recheck(target, axes) : axes;
+            if (changed.top || changed.left)
+                return this.align(find, { axes: changed });
+        }
+        this.syncRetry();
+    }
+    syncRetry() {
+        var _a;
+        if (this.pending && !this.pending.axes.top && !this.pending.axes.left)
+            this.clearPending();
+        if (this.pending || axes.some(axis => { var _a; return (_a = this.motions[axis]) === null || _a === void 0 ? void 0 : _a.paused; })) {
+            (_a = this.timer) !== null && _a !== void 0 ? _a : (this.timer = setInterval(() => {
+                if (!this.el.isConnected)
+                    return this.disconnect();
+                this.resume();
+                this.retryAnchor();
+            }, 500));
+        }
+        else if (this.timer !== undefined) {
+            clearInterval(this.timer);
+            this.timer = undefined;
+        }
+    }
+    resume() {
+        var _a, _b;
+        for (const axis of axes) {
+            const motion = this.motions[axis];
+            if ((motion === null || motion === void 0 ? void 0 : motion.paused) && ((_b = (_a = this.el).getClientRects) === null || _b === void 0 ? void 0 : _b.call(_a).length) !== 0)
+                this.run(axis, motion);
+        }
+        this.syncRetry();
+    }
+    write(coordinates, controlled = false) {
+        var _a;
+        const { scrollX, scrollY } = this.options();
+        for (const axis of axes) {
+            const command = coordinates[axis];
+            if (!command || !(axis === 'top' ? scrollY : scrollX))
+                continue;
+            const valid = Number.isFinite(command.value);
+            if (valid)
+                this.userAxes.delete(axis);
+            const key = property[axis];
+            const current = this.motions[axis];
+            // Claim the axis even if the same animation can continue. A visible
+            // native mount needs no further layout check after a new command.
+            if (((_a = this.pending) === null || _a === void 0 ? void 0 : _a.recheck) === 'native')
+                this.clearPending();
+            if (this.pending && (this.pending.recheck || valid))
+                this.pending.axes[axis] = false;
+            const reuse = controlled && current && current.command.value === command.value;
+            if (reuse)
+                current.anchor = undefined;
+            else
+                this.stop(axis);
+            this.syncRetry();
+            if (reuse || !valid)
+                continue;
+            // A visible subpixel difference can be rounding. Equal writes still have
+            // to interrupt a native smooth scroll before its first frame.
+            const close = controlled && Math.abs(this.el[key] - command.value) < 0.5 && this.el.getClientRects().length;
+            if (close && !this.nativeSmooth)
+                continue;
+            const motion = { command };
+            this.motions[axis] = motion;
+            if (controlled && !close)
+                motion.timer = setTimeout(() => this.run(axis, motion), 10);
+            else
+                this.run(axis, motion);
+        }
+    }
+    run(axis, motion) {
+        const key = property[axis];
+        const { value, animated = this.options().animated, duration = 500 } = motion.command;
+        const from = this.el[key];
+        const start = Date.now();
+        const animate = animated && from !== value && Number.isFinite(from) && Number.isFinite(duration) && duration > 0;
+        motion.paused = false;
+        const step = () => {
+            var _a, _b, _c, _d;
+            if (this.motions[axis] !== motion || !this.el.isConnected)
+                return;
+            if (((_b = (_a = this.el).getClientRects) === null || _b === void 0 ? void 0 : _b.call(_a).length) === 0) {
+                // A coordinate keeps its destination. An anchor has to be measured again.
+                if (motion.anchor) {
+                    if ((_c = this.pending) === null || _c === void 0 ? void 0 : _c.recheck)
+                        this.clearPending();
+                    const pending = (_d = this.pending) !== null && _d !== void 0 ? _d : this.queueAnchor({ find: motion.anchor, axes: { top: false, left: false } });
+                    pending.axes[axis] = true;
+                    delete this.motions[axis];
+                }
+                else {
+                    motion.paused = true;
+                }
+                this.syncRetry();
+                return;
+            }
+            const elapsed = Date.now() - start;
+            if (animate && elapsed < duration) {
+                this.el[key] = from + (value - from) * elapsed / duration;
+                motion.frame = requestAnimationFrame(step);
+                return;
+            }
+            this.el[key] = value;
+            // A compositor frame can still arrive after the first write.
+            if (this.nativeSmooth && motion.frame === undefined) {
+                motion.frame = requestAnimationFrame(step);
+                return;
+            }
+            this.nativeSmooth = undefined;
+            delete this.motions[axis];
+        };
+        step();
+    }
+    anchorAxes(requested, coordinates) {
+        if (!this.userAxes.size)
+            return requested;
+        for (const axis of axes) {
+            if (coordinates[axis])
+                this.userAxes.delete(axis);
+        }
+        return {
+            top: requested.top && !this.userAxes.has('top'),
+            left: requested.left && !this.userAxes.has('left'),
+        };
+    }
+    takeMountRecheck(find, target) {
+        const pending = this.pending;
+        this.clearPending();
+        // Stencil captures a fresh lookup when another axis is enabled.
+        if (typeof (pending === null || pending === void 0 ? void 0 : pending.recheck) === 'function' && (pending.find === find || pending.find() === target))
+            return pending;
+    }
+    align(find, update = {}) {
+        var _a;
+        const { scrollX, scrollY, animated, alignment, offset } = this.options();
+        const { coordinates = {}, fallback, initial } = update;
+        const requested = this.anchorAxes((_a = update.axes) !== null && _a !== void 0 ? _a : { left: scrollX, top: scrollY }, coordinates);
+        const target = find();
+        const mount = this.takeMountRecheck(find, target);
+        // Only local targets can be aligned on one axis without interrupting the other.
+        const partial = (scrollX && !requested.left) || (scrollY && !requested.top);
+        if (!target || (partial && !this.el.contains(target))) {
+            this.syncRetry();
+            return false;
+        }
+        const hidden = hiddenAnchor(this.el, target);
+        const wasSmooth = this.nativeSmooth;
+        const native = offset == null && !partial;
+        if (hidden && wasSmooth) {
+            stopNativeScrollAnchor(this.el);
+            this.nativeSmooth = undefined;
+        }
+        if (native && (!hidden || initial)) {
+            // A hidden native target cannot replace a pending coordinate.
+            if (!hidden)
+                for (const axis of axes)
+                    this.stop(axis);
+            this.nativeSmooth = animated && !hidden ? 'scrollIntoView' : undefined;
+            target.scrollIntoView({
+                behavior: animated ? 'smooth' : 'auto',
+                block: scrollY ? (alignment || 'center') : 'nearest',
+                inline: scrollX ? (alignment || 'start') : 'nearest',
+            });
+            this.write(coordinates);
+        }
+        if (hidden || (native && initial)) {
+            this.write(Object.assign(Object.assign({}, fallback), coordinates));
+            this.queueAnchor({
+                find,
+                recheck: hidden ? mount === null || mount === void 0 ? void 0 : mount.recheck : 'native',
+                wasHidden: hidden,
+                axes: {
+                    top: (requested.top || !!(mount === null || mount === void 0 ? void 0 : mount.axes.top)) && !coordinates.top,
+                    left: (requested.left || !!(mount === null || mount === void 0 ? void 0 : mount.axes.left)) && !coordinates.left,
+                },
+            });
+        }
+        else if (!native) {
+            const deferred = this.alignOffset(target, find, requested, coordinates);
+            if (deferred) {
+                if (wasSmooth)
+                    stopNativeScrollAnchor(this.el);
+                // Keep earlier coordinates as fallbacks until their axes can be measured.
+                if (fallback)
+                    this.write({ top: deferred.top ? fallback.top : undefined, left: deferred.left ? fallback.left : undefined });
+                this.queueAnchor({ find, axes: deferred });
+            }
+            else if (mount || (initial && (requested.top || requested.left))) {
+                const pending = this.queueAnchor(mount !== null && mount !== void 0 ? mount : { find, axes: requested, recheck: captureLayout(this.el, target, animated) });
+                for (const axis of axes) {
+                    if (coordinates[axis])
+                        pending.axes[axis] = false;
+                }
+            }
+        }
+        this.syncRetry();
+        return true;
+    }
+    alignOffset(target, find, requested, coordinates) {
+        var _a, _b, _c, _d;
+        const { animated, offset, alignment, scrollX, scrollY } = this.options();
+        const smooth = animated || ((_a = coordinates.top) === null || _a === void 0 ? void 0 : _a.animated) || ((_b = coordinates.left) === null || _b === void 0 ? void 0 : _b.animated);
+        let custom = false;
+        const deferred = scrollIntoViewWithOffset(this.el, target, {
+            top: requested.top ? (_c = coordinates.top) === null || _c === void 0 ? void 0 : _c.value : this.el.scrollTop,
+            left: requested.left ? (_d = coordinates.left) === null || _d === void 0 ? void 0 : _d.value : this.el.scrollLeft,
+            offset: offset != null && Number.isFinite(offset) ? offset : 0,
+            scrollX: requested.left || (scrollX && !!smooth),
+            scrollY: requested.top || (scrollY && !!smooth),
+            alignment,
+            behavior: smooth ? 'smooth' : 'auto',
+            animateAxes: (left, top) => {
+                var _a;
+                custom = true;
+                this.nativeSmooth = undefined;
+                const values = { left, top };
+                for (const axis of axes) {
+                    const value = values[axis];
+                    if (!requested[axis] || value === undefined)
+                        continue;
+                    this.stop(axis);
+                    const motion = { command: (_a = coordinates[axis]) !== null && _a !== void 0 ? _a : { value }, anchor: coordinates[axis] ? undefined : find };
+                    this.motions[axis] = motion;
+                    this.run(axis, motion);
+                }
+            },
+        });
+        if (!custom) {
+            for (const axis of axes) {
+                if (requested[axis] && !(deferred === null || deferred === void 0 ? void 0 : deferred[axis]))
+                    this.stop(axis);
+            }
+            this.nativeSmooth = smooth && !deferred ? 'scrollTo' : undefined;
+        }
+        return deferred;
+    }
 }
 
 // 字符串简写
@@ -1453,6 +2352,7 @@ exports.EMPTY_OBJ = EMPTY_OBJ;
 exports.EventChannel = EventChannel;
 exports.Events = Events;
 exports.PLATFORM_CONFIG_MAP = PLATFORM_CONFIG_MAP;
+exports.ScrollController = ScrollController;
 exports.TT_SPECIFIC_COMPONENTS = TT_SPECIFIC_COMPONENTS;
 exports.TaroHook = TaroHook;
 exports.TaroHooks = TaroHooks;
@@ -1492,6 +2392,7 @@ exports.nonsupport = nonsupport;
 exports.noop = noop;
 exports.processApis = processApis;
 exports.queryToJson = queryToJson;
+exports.scrollIntoViewWithOffset = scrollIntoViewWithOffset;
 exports.setUniqueKeyToRoute = setUniqueKeyToRoute;
 exports.singleQuote = singleQuote;
 exports.toCamelCase = toCamelCase;

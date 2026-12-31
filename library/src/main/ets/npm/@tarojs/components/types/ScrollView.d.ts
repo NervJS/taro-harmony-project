@@ -37,7 +37,8 @@ interface ScrollViewProps extends StandardProps {
    * @supported weapp, alipay, swan, tt, qq, jd, h5, rn, harmony_hybrid, ascf
    */
   scrollLeft?: number
-  /** 值应为某子元素id（id不能以数字开头）。设置哪个方向可滚动，则在哪个方向滚动到该元素
+  /** 值为子元素的 `id`（不能以数字开头），沿可滚动的方向滚动到该元素。
+   * 在微信小程序（WebView）中，`scrollIntoView` 无法跨越 [`CustomWrapper`](/docs/components/viewContainer/custom-wrapper) 的组件边界定位内部节点。
    * @supported weapp, alipay, swan, tt, qq, jd, h5, harmony_hybrid, ascf
    */
   scrollIntoView?: string
@@ -197,7 +198,8 @@ interface ScrollViewProps extends StandardProps {
    */
   scrollIntoViewAlignment?: 'start' | 'center' | 'end' | 'nearest'
   /** 跳转到 scroll-into-view 目标节点时的额外偏移。skyline 自基础库 3.1.0 起支持，webview 自基础库 3.6.0 起支持
-   * @supported weapp
+   * @supported weapp, h5
+   * H5 单位为 px，正值增加目标滚动位置，负值减少目标滚动位置。仅移动当前容器。
    * @default 0
    */
   scrollIntoViewOffset?: number

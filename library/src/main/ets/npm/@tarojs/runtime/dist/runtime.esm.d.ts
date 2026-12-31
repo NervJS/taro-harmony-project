@@ -134,12 +134,125 @@ interface EventHandler<T = any, R = void> {
     _stop?: boolean;
 }
 
+interface Router {
+    params: Record<string, unknown>;
+    path: string;
+    $taroPath: string;
+    onReady: string;
+    onHide: string;
+    onShow: string;
+    exitState?: any;
+}
+interface Current {
+    app: AppInstance | null;
+    router: Router | null;
+    page: PageInstance | null;
+    preloadData?: any;
+}
+declare const Current: Current;
+declare const getCurrentInstance: () => Current;
+
+interface Instance<T = Record<string, any>> extends Component$1<T>, Show, PageInstance {
+    tid?: string;
+    node?: TaroElement;
+    $forceUpdate?(): void;
+    $nextTick?(cb: () => void): void;
+    $options: Instance;
+}
+interface PageContext {
+    page: MpInstance;
+    router: Router;
+    showOptions?: Record<string, unknown>;
+}
+interface PageProps {
+    tid?: string;
+}
+interface ReactPageComponent<T = PageProps> extends ComponentClass<T>, PageInstance {
+}
+interface ReactPageInstance<T = PageProps> extends Component$1<T>, PageInstance {
+    componentDidShow?(): void;
+    componentDidHide?(): void;
+}
+interface ReactAppInstance<T = AppInstance> extends Component$1<T>, AppInstance {
+}
+interface PageLifeCycle extends Show {
+    eh?(event: MpEvent): void;
+    onAddToFavorites?(): void;
+    onLoad?(options: Record<string, unknown>, cb?: TFunc): void;
+    onOptionMenuClick?(): void;
+    onKeyboardHeight?(obj: {
+        height: number;
+    }): void;
+    onPageScroll?(obj: {
+        scrollTop: number;
+    }): void;
+    onPullDownRefresh?(): void;
+    onPullIntercept?(): void;
+    onPopMenuClick?(): void;
+    onReachBottom?(): void;
+    onReady?(): void;
+    onResize?(options: unknown): void;
+    onSaveExitState?(): void;
+    onShareAppMessage?(obj: {
+        from: string;
+        target?: TaroElement;
+        webViewUrl: string;
+    }): void;
+    onShareTimeline?(): void;
+    onTabItemTap?(obj: {
+        index: string;
+        pagePath: string;
+        text: string;
+    }): void;
+    onTitleClick?(): void;
+    onUnload?(): void;
+}
+interface PageInstance extends PageLifeCycle {
+    /** 页面的初始数据 */
+    data?: Record<string, unknown>;
+    /** 页面路径 */
+    path?: string;
+    /** 页面的组件选项 */
+    options?: Record<string, unknown>;
+    /** 页面渲染引擎类型 */
+    renderer?: 'webview' | 'skyline';
+    /** 页面事件对象，支付宝小程序特有，详见[events](https://opendocs.alipay.com/mini/framework/page-detail#events) */
+    events?: Record<string, (...args: any[]) => any>;
+    /** 获得一个 EventChannel 对象，用于页面间通讯 */
+    getOpenerEventChannel?(): Record<string, any>;
+    /** 执行关键帧动画，详见[动画](https://developers.weixin.qq.com/miniprogram/dev/framework/view/animation.html) */
+    animate?(selector: string, keyFrames: KeyFrame[], duration: number, callback: () => void): void;
+    /** 滚动驱动的动画，详见[动画](https://developers.weixin.qq.com/miniprogram/dev/framework/view/animation.html) */
+    animate?(selector: string, keyFrames: KeyFrame[], duration: number, scrollTimeline: ScrollTimelineOption): void;
+}
+interface Show {
+    componentDidShow?(): void;
+    componentDidHide?(): void;
+    onShow?(): void;
+    onHide?(): void;
+}
+interface AppInstance extends Show {
+    componentDidShow?(options?: Record<string, unknown>): void;
+    mount?(component: React.ComponentClass | Component, id: string, cb: (...args: any[]) => void): void;
+    mount?(component: React.ComponentClass | Component, id: string, getCtx: (...args: any[]) => void, cb: (...args: any[]) => void): void;
+    onError?(error: string): void;
+    onLaunch?(options?: Record<string, unknown>): void;
+    onPageNotFound?(res: any): void;
+    onUnhandledRejection?(error: any): void;
+    onShow?(options?: Record<string, unknown>): void;
+    onHide?(options?: Record<string, unknown>): void;
+    unmount?(id: string, cb?: () => void): void;
+    taroGlobalData?: Record<any, any>;
+    config?: Record<any, any>;
+}
+
 type TFunc = (...args: any[]) => any;
 type PageConfig = Record<string, any>;
 
 interface MpInstance {
     config: PageConfig;
     setData: (data: unknown, cb: () => void) => void;
+    renderer?: PageInstance['renderer'];
     route?: string;
     __route__: string;
     $taroParams?: Record<string, unknown>;
@@ -751,113 +864,6 @@ declare enum CONTEXT_ACTIONS {
     DESTROY = "3"
 }
 
-interface Instance<T = Record<string, any>> extends Component$1<T>, Show, PageInstance {
-    tid?: string;
-    node?: TaroElement;
-    $forceUpdate?(): void;
-    $nextTick?(cb: () => void): void;
-    $options: Instance;
-}
-interface PageProps {
-    tid?: string;
-}
-interface ReactPageComponent<T = PageProps> extends ComponentClass<T>, PageInstance {
-}
-interface ReactPageInstance<T = PageProps> extends Component$1<T>, PageInstance {
-    componentDidShow?(): void;
-    componentDidHide?(): void;
-}
-interface ReactAppInstance<T = AppInstance> extends Component$1<T>, AppInstance {
-}
-interface PageLifeCycle extends Show {
-    eh?(event: MpEvent): void;
-    onAddToFavorites?(): void;
-    onLoad?(options: Record<string, unknown>, cb?: TFunc): void;
-    onOptionMenuClick?(): void;
-    onKeyboardHeight?(obj: {
-        height: number;
-    }): void;
-    onPageScroll?(obj: {
-        scrollTop: number;
-    }): void;
-    onPullDownRefresh?(): void;
-    onPullIntercept?(): void;
-    onPopMenuClick?(): void;
-    onReachBottom?(): void;
-    onReady?(): void;
-    onResize?(options: unknown): void;
-    onSaveExitState?(): void;
-    onShareAppMessage?(obj: {
-        from: string;
-        target?: TaroElement;
-        webViewUrl: string;
-    }): void;
-    onShareTimeline?(): void;
-    onTabItemTap?(obj: {
-        index: string;
-        pagePath: string;
-        text: string;
-    }): void;
-    onTitleClick?(): void;
-    onUnload?(): void;
-}
-interface PageInstance extends PageLifeCycle {
-    /** 页面的初始数据 */
-    data?: Record<string, unknown>;
-    /** 页面路径 */
-    path?: string;
-    /** 页面的组件选项 */
-    options?: Record<string, unknown>;
-    /** 页面渲染引擎类型 */
-    renderer?: 'webview' | 'skyline';
-    /** 页面事件对象，支付宝小程序特有，详见[events](https://opendocs.alipay.com/mini/framework/page-detail#events) */
-    events?: Record<string, (...args: any[]) => any>;
-    /** 获得一个 EventChannel 对象，用于页面间通讯 */
-    getOpenerEventChannel?(): Record<string, any>;
-    /** 执行关键帧动画，详见[动画](https://developers.weixin.qq.com/miniprogram/dev/framework/view/animation.html) */
-    animate?(selector: string, keyFrames: KeyFrame[], duration: number, callback: () => void): void;
-    /** 滚动驱动的动画，详见[动画](https://developers.weixin.qq.com/miniprogram/dev/framework/view/animation.html) */
-    animate?(selector: string, keyFrames: KeyFrame[], duration: number, scrollTimeline: ScrollTimelineOption): void;
-}
-interface Show {
-    componentDidShow?(): void;
-    componentDidHide?(): void;
-    onShow?(): void;
-    onHide?(): void;
-}
-interface AppInstance extends Show {
-    componentDidShow?(options?: Record<string, unknown>): void;
-    mount?(component: React.ComponentClass | Component, id: string, cb: (...args: any[]) => void): void;
-    mount?(component: React.ComponentClass | Component, id: string, getCtx: (...args: any[]) => void, cb: (...args: any[]) => void): void;
-    onError?(error: string): void;
-    onLaunch?(options?: Record<string, unknown>): void;
-    onPageNotFound?(res: any): void;
-    onUnhandledRejection?(error: any): void;
-    onShow?(options?: Record<string, unknown>): void;
-    onHide?(options?: Record<string, unknown>): void;
-    unmount?(id: string, cb?: () => void): void;
-    taroGlobalData?: Record<any, any>;
-    config?: Record<any, any>;
-}
-
-interface Router {
-    params: Record<string, unknown>;
-    path: string;
-    $taroPath: string;
-    onReady: string;
-    onHide: string;
-    onShow: string;
-    exitState?: any;
-}
-interface Current {
-    app: AppInstance | null;
-    router: Router | null;
-    page: PageInstance | null;
-    preloadData?: any;
-}
-declare const Current: Current;
-declare const getCurrentInstance: () => Current;
-
 interface IEventSource extends Map<string | undefined | null, TaroNode> {
     removeNode(child: TaroNode): void;
     removeNodeTree(child: TaroNode): void;
@@ -873,14 +879,14 @@ declare function getPath(id: string, options?: Record<string, unknown>): string;
 declare function getOnReadyEventKey(path: string): string;
 declare function getOnShowEventKey(path: string): string;
 declare function getOnHideEventKey(path: string): string;
-declare function createPageConfig(component: any, pageName?: string, data?: Record<string, unknown>, pageConfig?: PageConfig): PageInstance;
+declare function createPageConfig(component: any, pageName?: string, data?: Record<string, unknown>, pageConfig?: PageConfig | (() => PageConfig), pageContexts?: Map<string, PageContext>): PageInstance;
 declare function createComponentConfig(component: React.ComponentClass, componentName?: string, data?: Record<string, unknown>): any;
 declare function createRecursiveComponentConfig(componentName?: string, forceCustomWrapper?: boolean): any;
 
 /**
  * React also has a fancy function's name for this: `hydrate()`.
  * You may have been heard `hydrate` as a SSR-related function,
- * actually, `hydrate` basicly do the `render()` thing, but ignore some properties,
+ * actually, `hydrate` basically do the `render()` thing, but ignore some properties,
  * it's a vnode traverser and modifier: that's exactly what Taro's doing in here.
  */
 declare function hydrate(node: TaroElement | TaroText): MiniData;
@@ -932,4 +938,4 @@ declare function convertNumber2PX(value: number): string;
 declare function handlePolyfill(): void;
 
 export { A, APP, BEHAVIORS, BODY, CATCHMOVE, CATCH_VIEW, CHANGE, CLASS, CLICK_VIEW, COMMENT, COMPILE_MODE, CONFIRM, CONTAINER, CONTEXT_ACTIONS, CURRENT_TARGET, CUSTOM_WRAPPER, Current, DATASET, DATE, DOCUMENT_ELEMENT_NAME, DOCUMENT_FRAGMENT, EVENT_CALLBACK_RESULT, EXTERNAL_CLASSES, FOCUS, FormElement, HEAD, HOOKS_APP_ID, HTML, History, ID, INPUT, KEY_CODE, Location, MutationObserver, OBJECT, ON_HIDE, ON_LOAD, ON_READY, ON_SHOW, OPTIONS, PAGE_INIT, PROPERTY_THRESHOLD, PROPS, PURE_VIEW, ROOT_STR, SET_DATA, SET_TIMEOUT, STATIC_VIEW, STYLE, SVGElement, ShadowRoot, Style, TARGET, TARO_RUNTIME, TIME_STAMP, TOUCHMOVE, TYPE, TaroDocument, TaroElement, TaroEvent, TaroNode, TaroRootElement, TaroText, UID, TaroURLProvider as URL, URLSearchParams$1 as URLSearchParams, VALUE, VIEW, addLeadingSlash, bumpNearestCtxEpochForRoot, _caf as cancelAnimationFrame, convertNumber2PX, createComponentConfig, createEvent, createPageConfig, createRecursiveComponentConfig, customWrapperCache, debounce, taroDocumentProvider as document, env, eventCenter, eventHandler, eventHandlerTTDom, eventSource, extend, getComponentsAlias, taroGetComputedStyleProvider as getComputedStyle, getCurrentInstance, getCurrentPage, getHomePage, getNearestCtx, getOnHideEventKey, getOnReadyEventKey, getOnShowEventKey, getPageInstance, getPath, handlePolyfill, hasBasename, taroHistoryProvider as history, hydrate, incrementId, injectPageInstance, isComment, isElement, isHasExtractProp, isNearestCtxEnv, isParentBound, isText, taroLocationProvider as location, nav as navigator, nextTick, now, options, parseUrl, perf, removePageInstance, _raf as requestAnimationFrame, safeExecute, setInnerHTML, shortcutAttr, stringify, stripBasename, stripSuffix, stripTrailing, throttle, taroWindowProvider as window };
-export type { AddEventListenerOptions, AppInstance, Attributes, DataTree, EventHandler, EventListenerOptions, EventOptions, EventsType, HydratedData, Instance, KeyFrame, MiniData, MiniElementData, MiniTextData, MpEvent, MpInstance, Options$2 as Options, PageConfig, PageInstance, PageLifeCycle, PageProps, ReactAppInstance, ReactPageComponent, ReactPageInstance, ScrollTimelineOption, TFunc, UpdatePayload, UpdatePayloadValue };
+export type { AddEventListenerOptions, AppInstance, Attributes, DataTree, EventHandler, EventListenerOptions, EventOptions, EventsType, HydratedData, Instance, KeyFrame, MiniData, MiniElementData, MiniTextData, MpEvent, MpInstance, Options$2 as Options, PageConfig, PageContext, PageInstance, PageLifeCycle, PageProps, ReactAppInstance, ReactPageComponent, ReactPageInstance, ScrollTimelineOption, TFunc, UpdatePayload, UpdatePayloadValue };

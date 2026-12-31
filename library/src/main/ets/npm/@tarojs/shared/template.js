@@ -42,7 +42,7 @@ const RichText = {
     nodes: DEFAULT_EMPTY_ARRAY
 };
 const Text = Object.assign({ selectable: DEFAULT_FALSE, space: NO_DEFAULT_VALUE, decode: DEFAULT_FALSE }, touchEvents);
-const Button = Object.assign({ size: singleQuote('default'), type: NO_DEFAULT_VALUE, plain: DEFAULT_FALSE, disabled: NO_DEFAULT_VALUE, loading: DEFAULT_FALSE, 'form-type': NO_DEFAULT_VALUE, 'open-type': NO_DEFAULT_VALUE, 'hover-class': singleQuote('button-hover'), 'hover-stop-propagation': DEFAULT_FALSE, 'hover-start-time': '20', 'hover-stay-time': '70', name: NO_DEFAULT_VALUE, bindagreeprivacyauthorization: NO_DEFAULT_VALUE }, touchEvents);
+const Button = Object.assign({ size: singleQuote('default'), type: NO_DEFAULT_VALUE, plain: DEFAULT_FALSE, disabled: NO_DEFAULT_VALUE, loading: DEFAULT_FALSE, 'form-type': NO_DEFAULT_VALUE, 'open-type': NO_DEFAULT_VALUE, 'hover-class': singleQuote('button-hover'), 'hover-stop-propagation': DEFAULT_FALSE, 'hover-start-time': '20', 'hover-stay-time': '70', name: NO_DEFAULT_VALUE, bindAgreePrivacyAuthorization: NO_DEFAULT_VALUE }, touchEvents);
 const Checkbox = {
     value: NO_DEFAULT_VALUE,
     disabled: NO_DEFAULT_VALUE,
@@ -390,6 +390,8 @@ exports.Shortcuts = void 0;
     Shortcuts["Src"] = "src";
 })(exports.Shortcuts || (exports.Shortcuts = {}));
 
+// 记录 once 包装函数对应的原回调，仅模块内部可见，避免误匹配带有同名属性的普通监听器
+const onceCallbacks = new WeakMap();
 class Events {
     constructor(opts) {
         var _a;
@@ -437,6 +439,8 @@ class Events {
                 this.off(events, wrapper, context);
             }
         };
+        // 记录原回调，使 off(events, callback) 也能解绑通过 once 注册的监听器
+        onceCallbacks.set(wrapper, callback);
         this.on(events, wrapper, context);
         return this;
     }
@@ -465,7 +469,7 @@ class Events {
             while ((node = node.next) !== tail) {
                 const cb = node.callback;
                 const ctx = node.context;
-                if ((callback && cb !== callback) || (context && ctx !== context)) {
+                if ((callback && cb !== callback && onceCallbacks.get(cb) !== callback) || (context && ctx !== context)) {
                     this.on(event, cb, ctx);
                 }
             }
@@ -602,6 +606,7 @@ class TaroHooks extends Events {
     }
 }
 new TaroHooks({
+    getNativeScope: TaroHook(HOOK_TYPE.SINGLE, scope => scope),
     getMiniLifecycle: TaroHook(HOOK_TYPE.SINGLE, defaultConfig => defaultConfig),
     getMiniLifecycleImpl: TaroHook(HOOK_TYPE.SINGLE, function () {
         return this.call('getMiniLifecycle', defaultMiniLifecycle);
@@ -868,10 +873,11 @@ ${this.buildXsImportTemplate()}<template is="{{'tmpl_0_' + item.${"nn" /* Shortc
     get isUseXS() {
         return this._isUseXS;
     }
-    buildAttribute(attrs, nodeName) {
-        return Object.keys(attrs)
-            .map(k => `${k}="${k.startsWith('bind') || k.startsWith('on') || k.startsWith('catch') ? attrs[k] : `{${this.getAttrValue(attrs[k], k, nodeName)}}`}" `)
+    buildComponentAttrs(attrs, nodeName, includeIds = true) {
+        const props = Object.keys(attrs)
+            .map(k => ` ${k}="${k.startsWith('bind') || k.startsWith('on') || k.startsWith('catch') ? attrs[k] : `{${this.getAttrValue(attrs[k], k, nodeName)}}`}"`)
             .join('');
+        return includeIds ? `${props}  id="{{i.uid||i.sid}}" data-sid="{{i.sid}}"` : props;
     }
     replacePropName(name, value, _componentName, _componentAlias) {
         if (value === 'eh')
@@ -987,27 +993,20 @@ ${this.buildXsImportTemplate()}<template is="{{'tmpl_0_' + item.${"nn" /* Shortc
 </template>
 `;
     }
+    getThirdPartyAttrNames(attrs) {
+        return Array.from(attrs, attr => {
+            // Vue 2 的 @event 和 React / Vue 3 的 onEvent 均转换为小程序事件名。
+            if (!attr.startsWith('@') && !attr.startsWith('on'))
+                return attr;
+            const event = attr.startsWith('@') ? attr.slice(1) : toKebabCase(attr.slice(2));
+            // 兼容如 vant 某些组件的 bind:a-b 这类属性
+            return event.includes('-') ? `bind:${event}` : `bind${event}`;
+        });
+    }
     buildThirdPartyAttr(attrs, patcher = {}) {
-        return Array.from(attrs).reduce((str, attr) => {
-            if (attr.startsWith('@')) {
-                // vue2
-                let value = attr.slice(1);
-                if (value.indexOf('-') > -1) {
-                    value = `:${value}`;
-                }
-                return str + ` bind${value}="eh"`;
-            }
-            else if (attr.startsWith('bind')) {
+        return this.getThirdPartyAttrNames(attrs).reduce((str, attr) => {
+            if (attr.startsWith('bind')) {
                 return str + ` ${attr}="eh"`;
-            }
-            else if (attr.startsWith('on')) {
-                // react, vue3
-                let value = toKebabCase(attr.slice(2));
-                if (value.indexOf('-') > -1) {
-                    // 兼容如 vant 某些组件的 bind:a-b 这类属性
-                    value = `:${value}`;
-                }
-                return str + ` bind${value}="eh"`;
             }
             else if (attr === 'class') {
                 return str + ` class="{{i.${"cl" /* Shortcuts.Class */}}}"`;
@@ -1117,11 +1116,11 @@ ${this.buildXsImportTemplate()}<template is="{{'tmpl_0_' + item.${"nn" /* Shortc
 </template>
 
 <template name="tmpl_${level}_${nodeAlias}_focus">
-  <${nodeName} ${this.buildAttribute(comp.attributes, nodeName)} id="{{i.uid||i.sid}}" data-sid="{{i.sid}}">${children}</${nodeName}>
+  <${nodeName}${this.buildComponentAttrs(comp.attributes, nodeName)}>${children}</${nodeName}>
 </template>
 
 <template name="tmpl_${level}_${nodeAlias}_blur">
-  <${nodeName} ${this.buildAttribute(attrs, nodeName)} id="{{i.uid||i.sid}}" data-sid="{{i.sid}}">${children}</${nodeName}>
+  <${nodeName}${this.buildComponentAttrs(attrs, nodeName)}>${children}</${nodeName}>
 </template>
 `;
         if (isFunction(this.modifyTemplateResult)) {
@@ -1157,7 +1156,7 @@ ${this.buildXsImportTemplate()}<template is="{{'tmpl_0_' + item.${"nn" /* Shortc
         }
         let res = `
 <template name="tmpl_${level}_${nodeAlias}">
-  <${nodeName} ${this.buildAttribute(comp.attributes, comp.nodeName)} id="{{i.uid||i.sid}}" data-sid="{{i.sid}}">${children}</${nodeName}>
+  <${nodeName}${this.buildComponentAttrs(comp.attributes, comp.nodeName)}>${children}</${nodeName}>
 </template>
 `;
         if (isFunction(this.modifyTemplateResult)) {

@@ -174,7 +174,7 @@ let MutationObserver$1 = class MutationObserver {
             this.core = new MutationObserverImpl(callback);
         }
         else {
-            if ("development" !== 'production') {
+            if ("production" !== 'production') {
                 console.warn('[Taro Warning] 若要使用 MutationObserver，请在 Taro 编译配置中设置 \'mini.runtime.enableMutationObserver: true\'');
             }
             this.core = {
@@ -479,7 +479,7 @@ const URLSearchParams = "harmony" === 'web' ? env.window.URLSearchParams : (_a =
                         }
                     }
                     catch (err) {
-                        if ("development" !== 'production') {
+                        if ("production" !== 'production') {
                             console.warn(`[Taro warn] URL 参数 ${value} decode 异常`);
                         }
                     }
@@ -1091,7 +1091,7 @@ class TaroWindow extends Events {
                     this[property] = globalThis[property];
                 }
                 catch (e) {
-                    if ("development" !== 'production') {
+                    if ("production" !== 'production') {
                         console.warn(`[Taro warn] window.${String(property)} 在赋值到 window 时报错`);
                     }
                 }
@@ -1342,7 +1342,11 @@ class ClassList {
             return;
         const index = this.tokenList.indexOf(token);
         if (~index) {
-            this.tokenList.splice(index, 1, replacement_token);
+            if (token !== replacement_token) {
+                this.tokenList.splice(index, 1, replacement_token);
+                const firstIndex = this.tokenList.indexOf(replacement_token);
+                this.tokenList = this.tokenList.filter((t, i) => t !== replacement_token || i === firstIndex);
+            }
             this._update();
         }
     }
@@ -1415,7 +1419,7 @@ let componentsAlias;
 /**
  * React also has a fancy function's name for this: `hydrate()`.
  * You may have been heard `hydrate` as a SSR-related function,
- * actually, `hydrate` basicly do the `render()` thing, but ignore some properties,
+ * actually, `hydrate` basically do the `render()` thing, but ignore some properties,
  * it's a vnode traverser and modifier: that's exactly what Taro's doing in here.
  */
 function hydrate(node) {
@@ -1519,7 +1523,7 @@ class TaroEventTarget {
             isCapture = Boolean(options.capture);
             isOnce = Boolean(options.once);
         }
-        "development" !== 'production' && warn(isCapture, 'Taro 暂未实现 event 的 capture 特性。');
+        "production" !== 'production' && warn(isCapture, 'Taro 暂未实现 event 的 capture 特性。');
         // 某些框架，如 PReact 有委托的机制，handler 始终是同一个函数
         // 这会导致多层停止冒泡失败：view -> view(handler.stop = false) -> view(handler.stop = true)
         // 这样解决：view -> view(handlerA.stop = false) -> view(handlerB.stop = false)
@@ -1559,7 +1563,7 @@ class TaroEventTarget {
             if (item === handler || item.oldHandler === handler)
                 return true;
         });
-        "development" !== 'production' && warn(index === -1, `事件: '${type}' 没有注册在 DOM 中，因此不会被移除。`);
+        "production" !== 'production' && warn(index === -1, `事件: '${type}' 没有注册在 DOM 中，因此不会被移除。`);
         if (index === -1) {
             return;
         }
@@ -1577,6 +1581,8 @@ class TaroEventTarget {
     }
 }
 
+// Tokens identify roots without keeping a moved node's previous root alive.
+const nearestCtxRootTokens = new WeakMap();
 const nearestCtxCache = new WeakMap();
 function isNearestCtxEnv() {
     return "harmony_cpp" === 'weapp' || "harmony_cpp" === 'jd';
@@ -1589,12 +1595,17 @@ function getNearestCtx(node) {
     if (root == null) {
         return null;
     }
+    let rootToken = nearestCtxRootTokens.get(root);
+    if (rootToken === undefined) {
+        rootToken = {};
+        nearestCtxRootTokens.set(root, rootToken);
+    }
     const cached = nearestCtxCache.get(node);
-    if (cached && cached.nearestCtxEpoch === root.nearestCtxEpoch) {
+    if (cached && cached.rootToken === rootToken && cached.nearestCtxEpoch === root.nearestCtxEpoch) {
         return cached.value;
     }
     const value = resolveNearestCtxValue(node, root);
-    nearestCtxCache.set(node, { value, nearestCtxEpoch: root.nearestCtxEpoch });
+    nearestCtxCache.set(node, { value, rootToken, nearestCtxEpoch: root.nearestCtxEpoch });
     return value;
 }
 function resolveNearestCtxValue(node, root) {
@@ -2136,7 +2147,7 @@ function enqueueUpdate(obj) {
     }
 }
 function setStyle(newVal, styleKey) {
-    "development" !== 'production' && warn(isString(newVal) && newVal.length > PROPERTY_THRESHOLD, `Style 属性 ${styleKey} 的值数据量过大，可能会影响渲染性能，考虑使用 CSS 类或其它方案替代。`);
+    "production" !== 'production' && warn(isString(newVal) && newVal.length > PROPERTY_THRESHOLD, `Style 属性 ${styleKey} 的值数据量过大，可能会影响渲染性能，考虑使用 CSS 类或其它方案替代。`);
     const old = this[styleKey];
     if (old === newVal)
         return;
@@ -2382,7 +2393,13 @@ class TaroElement extends TaroNode {
         return text;
     }
     set textContent(text) {
-        super.textContent = text;
+        var _a, _b;
+        // super.textContent resolves back to this setter in some mini-program
+        // runtimes (Alipay: #19756), recursing until a RangeError kills the
+        // app at launch. Invoke TaroNode's accessor directly so the behaviour
+        // does not depend on how the runtime resolves super on transpiled
+        // classes.
+        (_b = (_a = Reflect.getOwnPropertyDescriptor(TaroNode.prototype, 'textContent')) === null || _a === void 0 ? void 0 : _a.set) === null || _b === void 0 ? void 0 : _b.call(this, text);
     }
     hasAttribute(qualifiedName) {
         return !isUndefined(this.props[qualifiedName]);
@@ -2403,7 +2420,7 @@ class TaroElement extends TaroNode {
         this.setAttribute(FOCUS, false);
     }
     setAttribute(qualifiedName, value) {
-        "development" !== 'production' && warn(isString(value) && value.length > PROPERTY_THRESHOLD, `元素 ${this.nodeName} 的 ${qualifiedName} 属性值数据量过大，可能会影响渲染性能。考虑降低图片转为 base64 的阈值或在 CSS 中使用 base64。`);
+        "production" !== 'production' && warn(isString(value) && value.length > PROPERTY_THRESHOLD, `元素 ${this.nodeName} 的 ${qualifiedName} 属性值数据量过大，可能会影响渲染性能。考虑降低图片转为 base64 的阈值或在 CSS 中使用 base64。`);
         const isPureView = this.nodeName === VIEW && !isHasExtractProp(this) && !this.isAnyEventBinded();
         if (qualifiedName !== STYLE) {
             MutationObserver$1.record({
@@ -2723,6 +2740,11 @@ function isWordEnd(cursor, wordBegin, html) {
         }
     }
 }
+// Whether the cursor is inside an unquoted attribute value, e.g. `href=/foo`
+function isInUnquotedValue(word) {
+    const index = word.indexOf('=');
+    return index > -1 && !/^\s*["']/.test(word.slice(index + 1));
+}
 class Scanner {
     constructor(html) {
         this.tokens = [];
@@ -2857,7 +2879,9 @@ class Scanner {
                 cursor++;
                 continue;
             }
-            const isTagEnd = char === '/' || char === '>';
+            // A slash in an unquoted value belongs to the value, unless it is part of `/>`
+            const isTagEnd = char === '>' || (char === '/' &&
+                (html.charAt(cursor + 1) === '>' || !isInUnquotedValue(html.slice(wordBegin, cursor))));
             if (isTagEnd) {
                 if (cursor !== wordBegin) {
                     words.push(html.slice(wordBegin, cursor));
@@ -3247,6 +3271,54 @@ function getTagName(tag) {
     }
     return 'view';
 }
+// React 设置 innerHTML 时宿主可能还未挂载。只有微信的 HTML span 需要在挂载后
+// 按所属页面选择原生 span 或 text，不能把解析时的前台页面当成最终归属。
+function spanDescriptors(fallback) {
+    return {
+        nodeName: {
+            get() {
+                var _a;
+                const page = (_a = this._root) === null || _a === void 0 ? void 0 : _a.ctx;
+                if (!page)
+                    return fallback;
+                return page.renderer === 'skyline' ? 'span' : 'text';
+            },
+            // transformElement 显式改名时保留用户的映射。
+            set(value) {
+                Object.defineProperty(this, 'nodeName', { value, writable: true });
+            }
+        },
+        tagName: {
+            get() {
+                return this.nodeName.toUpperCase();
+            },
+            set(value) {
+                Object.defineProperty(this, 'tagName', { value, writable: true });
+            }
+        }
+    };
+}
+const weappSpanNames = "harmony_cpp" === 'weapp'
+    ? { skyline: spanDescriptors('span'), webview: spanDescriptors('text') }
+    : undefined;
+function copyHtmlSpanNames(source, target) {
+    var _a, _b;
+    if (!weappSpanNames || ((_a = source.h5tagName) === null || _a === void 0 ? void 0 : _a.toLowerCase()) !== 'span')
+        return;
+    // Vue 会跨页面克隆静态内容。副本挂载前沿用源节点当前的名称，挂载后读取自己的页面。
+    target.h5tagName = source.h5tagName;
+    const { skyline, webview } = weappSpanNames;
+    const names = target.nodeName === 'span' ? skyline : webview;
+    for (const key of ['nodeName', 'tagName']) {
+        const getter = (_b = Object.getOwnPropertyDescriptor(source, key)) === null || _b === void 0 ? void 0 : _b.get;
+        if (getter === skyline[key].get || getter === webview[key].get) {
+            Object.defineProperty(target, key, names[key]);
+        }
+        else {
+            target[key] = source[key];
+        }
+    }
+}
 function splitEqual(str) {
     const sep = '=';
     const idx = str.indexOf(sep);
@@ -3256,7 +3328,7 @@ function splitEqual(str) {
     const value = str.slice(idx + sep.length).trim();
     return [key, value];
 }
-function format(children, document, styleOptions, parent) {
+function format(children, document, context, parent) {
     return children
         .filter(child => {
         // 过滤注释和空文本节点
@@ -3278,31 +3350,36 @@ function format(children, document, styleOptions, parent) {
             parent === null || parent === void 0 ? void 0 : parent.appendChild(text);
             return text;
         }
+        const { spanNames, styleTagParser, descendantList } = context;
         const el = document.createElement(getTagName(child.tagName));
         el.h5tagName = child.tagName;
         parent === null || parent === void 0 ? void 0 : parent.appendChild(el);
         if (!options.html.renderHTMLTag) {
+            if (spanNames && el.nodeName === 'span') {
+                Object.defineProperties(el, spanNames);
+            }
             el.className = `h5-${child.tagName}`;
         }
         for (let i = 0; i < child.attributes.length; i++) {
             const attr = child.attributes[i];
             const [key, value] = splitEqual(attr);
             if (key === 'class') {
-                el.className += ' ' + unquote(value);
+                el.className = [el.className, unquote(value || '')].filter(Boolean).join(' ');
             }
             else if (key[0] === 'o' && key[1] === 'n') {
                 continue;
             }
             else {
-                el.setAttribute(key, value == null ? true : unquote(value));
+                // a bare `style` is an empty string, other bare attributes are booleans
+                el.setAttribute(key, value == null ? key !== 'style' || '' : unquote(value));
             }
         }
-        const { styleTagParser, descendantList } = styleOptions;
         const list = descendantList.slice();
         const style = styleTagParser.matchStyle(child.tagName, el, list);
         el.setAttribute('style', style + el.style.cssText);
         // console.log('style, ', style)
         format(child.children, document, {
+            spanNames,
             styleTagParser,
             descendantList: list
         }, el);
@@ -3312,14 +3389,21 @@ function format(children, document, styleOptions, parent) {
         return el;
     });
 }
-function parser(html, document) {
+function parser(html, document, host) {
+    var _a, _b;
     const styleTagParser = new StyleTagParser();
     html = styleTagParser.extractStyle(html);
     const tokens = new Scanner(html).scan();
     const root = { tagName: '', children: [], type: 'element', attributes: [] };
     const state = { tokens, cursor: 0, stack: [root] };
     parse(state);
+    let spanNames;
+    if (weappSpanNames) {
+        const page = (_b = (_a = host === null || host === void 0 ? void 0 : host._root) === null || _a === void 0 ? void 0 : _a.ctx) !== null && _b !== void 0 ? _b : Current.page;
+        spanNames = (page === null || page === void 0 ? void 0 : page.renderer) === 'skyline' ? weappSpanNames.skyline : weappSpanNames.webview;
+    }
     return format(root.children, document, {
+        spanNames,
         styleTagParser,
         descendantList: Array(styleTagParser.styles.length).fill(0)
     });
@@ -3432,7 +3516,7 @@ function setInnerHTML(element, html) {
             ownerDocument = tt.appDocument;
         }
     }
-    const children = parser(html, ownerDocument);
+    const children = parser(html, ownerDocument, element);
     for (let i = 0; i < children.length; i++) {
         element.appendChild(children[i]);
     }
@@ -3475,7 +3559,7 @@ function getTemplateContent(ctx) {
  */
 function insertAdjacentHTML(position, html) {
     var _a, _b;
-    const parsedNodes = parser(html, this.ownerDocument);
+    const parsedNodes = parser(html, this.ownerDocument, this);
     // Keep the insertion anchors stable while adding multiple parsed nodes.
     const firstChild = this.firstChild;
     const nextSibling = this.nextSibling;
@@ -3502,6 +3586,7 @@ function cloneNode(isDeep = false) {
     let newNode;
     if (this.nodeType === 1 /* NodeType.ELEMENT_NODE */) {
         newNode = document.createElement(this.nodeName);
+        copyHtmlSpanNames(this, newNode);
     }
     else if (this.nodeType === 3 /* NodeType.TEXT_NODE */) {
         newNode = document.createTextNode('');
@@ -3541,6 +3626,25 @@ function contains(node) {
     return false;
 }
 
+hooks.tap('getNativeScope', scope => {
+    if ("harmony_cpp" !== 'weapp' || !(scope instanceof TaroNode))
+        return scope;
+    // A not-yet-attached native wrapper must not fall back to its page scope.
+    let current = scope;
+    while (current) {
+        if (current.ctx != null)
+            break;
+        if (current.nodeName === CUSTOM_WRAPPER) {
+            throw new Error('Native scope is not ready: the custom-wrapper is not attached.');
+        }
+        current = current.parentNode;
+    }
+    const ctx = scope._scope;
+    if (ctx == null) {
+        throw new Error('Native scope is unavailable: the Taro node must be mounted with a native context.');
+    }
+    return ctx;
+});
 if ("harmony" !== PLATFORM_TYPE.WEB && "harmony" !== PLATFORM_TYPE.HARMONY) {
     if (ENABLE_INNER_HTML) {
         TaroNode.extend('innerHTML', {
@@ -3702,9 +3806,11 @@ function eventHandler(event) {
                 (type === TOUCHMOVE && !!node.props.catchMove)) {
                 // 最上层组件统一 batchUpdate
                 hooks.call('batchedEventUpdates', () => {
-                    if (eventsBatch[type]) {
-                        eventsBatch[type].forEach(fn => fn());
+                    const batch = eventsBatch[type];
+                    if (batch) {
+                        // 回调可能抛错或同步触发同类事件，先移除当前批次，避免重复派发。
                         delete eventsBatch[type];
+                        batch.forEach(fn => fn());
                     }
                     dispatch();
                 });
@@ -3941,7 +4047,7 @@ class TaroRootElement extends TaroElement {
             // custom-wrapper setData
             if (customWrapperCount) {
                 customWrapperMap.forEach((data, ctx) => {
-                    if ("development" !== 'production' && options.debug) {
+                    if ("production" !== 'production' && options.debug) {
                         // eslint-disable-next-line no-console
                         console.log('custom wrapper setData: ', data);
                     }
@@ -3950,7 +4056,7 @@ class TaroRootElement extends TaroElement {
             }
             // page setData
             if (isNeedNormalUpdate) {
-                if ("development" !== 'production' && options.debug) {
+                if ("production" !== 'production' && options.debug) {
                     // eslint-disable-next-line no-console
                     console.log('page setData:', normalUpdate);
                 }
@@ -4371,7 +4477,9 @@ function getOnShowEventKey(path) {
 function getOnHideEventKey(path) {
     return path + '.' + ON_HIDE;
 }
-function createPageConfig(component, pageName, data, pageConfig) {
+function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+    // 热更新可保留原生回调，在新页面加载时再读取当前配置。
+    const getPageConfig = () => isFunction(pageConfig) ? pageConfig() : pageConfig;
     // 小程序 Page 构造器是一个傲娇小公主，不能把复杂的对象挂载到参数上
     const id = pageName !== null && pageName !== void 0 ? pageName : `taro_page_${pageId()}`;
     const [ONLOAD, ONUNLOAD, ONREADY, ONSHOW, ONHIDE, LIFECYCLES, SIDE_EFFECT_LIFECYCLES,] = hooks.call('getMiniLifecycleImpl').page;
@@ -4391,6 +4499,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
         if (!isUndefined(page.exitState)) {
             Current.router.exitState = page.exitState;
         }
+        return Current.router;
     }
     let loadResolver;
     let hasLoaded;
@@ -4399,7 +4508,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
             hasLoaded = new Promise(resolve => { loadResolver = resolve; });
             perf.start(PAGE_INIT);
             Current.page = this;
-            this.config = pageConfig || {};
+            this.config = getPageConfig() || {};
             // this.$taroPath 是页面唯一标识
             const uniqueOptions = Object.assign({}, options, { $taroTimestamp: Date.now() });
             const $taroPath = this.$taroPath = getPath(id, uniqueOptions);
@@ -4410,7 +4519,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
             if (this.$taroParams == null) {
                 this.$taroParams = uniqueOptions;
             }
-            setCurrentRouter(this);
+            const router = setCurrentRouter(this);
             // 鸿蒙ASCF小程序特殊处理，完成 _taroInstance 初始化绑定
             getCurrentInstance();
             // 初始化当前页面的上下文信息
@@ -4426,6 +4535,8 @@ function createPageConfig(component, pageName, data, pageConfig) {
                         pageElement = env.document.getElementById($taroPath);
                     }
                     ensure(pageElement !== null, '没有找到页面实例。');
+                    // 首次挂载完成后才允许热替换重放生命周期。同一路由的不同实例各自保存上下文。
+                    pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.set($taroPath, { page: this, router });
                     safeExecute($taroPath, ON_LOAD, this.$taroParams);
                     loadResolver();
                     if ("harmony" !== 'web') {
@@ -4456,6 +4567,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
             if ("harmony" !== 'web') {
                 taroWindowProvider.trigger(CONTEXT_ACTIONS.DESTROY, $taroPath);
             }
+            pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.delete($taroPath);
             // 触发onUnload生命周期
             safeExecute($taroPath, ONUNLOAD);
             unmounting = true;
@@ -4486,12 +4598,17 @@ function createPageConfig(component, pageName, data, pageConfig) {
             hasLoaded.then(() => {
                 // 设置 Current 的 page 和 router
                 Current.page = this;
-                setCurrentRouter(this);
+                const router = setCurrentRouter(this);
                 // 恢复上下文信息
                 if ("harmony" !== 'web') {
                     taroWindowProvider.trigger(CONTEXT_ACTIONS.RECOVER, this.$taroPath);
                 }
                 // 触发生命周期
+                const context = pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.get(this.$taroPath);
+                if (context) {
+                    context.router = router;
+                    context.showOptions = options;
+                }
                 safeExecute(this.$taroPath, ON_SHOW, options);
                 // 通过事件触发子组件的生命周期
                 _raf(() => eventCenter.trigger(getOnShowEventKey(id)));
@@ -4508,6 +4625,10 @@ function createPageConfig(component, pageName, data, pageConfig) {
                 Current.router = null;
             }
             // 触发生命周期
+            const context = pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.get(this.$taroPath);
+            if (context) {
+                context.showOptions = undefined;
+            }
             safeExecute(this.$taroPath, ON_HIDE);
             // 通过事件触发子组件的生命周期
             eventCenter.trigger(getOnHideEventKey(id));
@@ -4555,11 +4676,11 @@ function createPageConfig(component, pageName, data, pageConfig) {
     });
     // onShareAppMessage 和 onShareTimeline 一样，会影响小程序右上方按钮的选项，因此不能默认注册。
     SIDE_EFFECT_LIFECYCLES.forEach(lifecycle => {
-        var _a;
+        var _a, _b;
         if (component[lifecycle] ||
             ((_a = component.prototype) === null || _a === void 0 ? void 0 : _a[lifecycle]) ||
             component[lifecycle.replace(/^on/, 'enable')] ||
-            (pageConfig === null || pageConfig === void 0 ? void 0 : pageConfig[lifecycle.replace(/^on/, 'enable')])) {
+            ((_b = getPageConfig()) === null || _b === void 0 ? void 0 : _b[lifecycle.replace(/^on/, 'enable')])) {
             config[lifecycle] = function (...args) {
                 var _a;
                 const target = (_a = args[0]) === null || _a === void 0 ? void 0 : _a.target;
@@ -4583,7 +4704,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
 }
 function createComponentConfig(component, componentName, data) {
     const id = componentName !== null && componentName !== void 0 ? componentName : `taro_component_${pageId()}`;
-    let componentElement = null;
+    const componentRoots = new WeakMap();
     const [ATTACHED, DETACHED] = hooks.call('getMiniLifecycleImpl').component;
     const config = {
         [ATTACHED]() {
@@ -4592,12 +4713,14 @@ function createComponentConfig(component, componentName, data) {
             this.pageIdCache = ((_a = this.getPageId) === null || _a === void 0 ? void 0 : _a.call(this)) || pageId();
             const path = getPath(id, { id: this.pageIdCache });
             Current.app.mount(component, path, () => {
-                componentElement = env.document.getElementById(path);
+                const componentElement = env.document.getElementById(path);
                 ensure(componentElement !== null, '没有找到组件实例。');
+                componentRoots.set(this, componentElement);
                 this.$taroInstances = instances.get(path);
                 safeExecute(path, ON_LOAD);
                 if ("harmony" !== 'web') {
                     componentElement.ctx = this;
+                    bumpNearestCtxEpochForRoot(componentElement);
                     if ("harmony_cpp" !== 'tt' || !isEnableTTDom()) {
                         componentElement.performUpdate(true);
                     }
@@ -4607,9 +4730,13 @@ function createComponentConfig(component, componentName, data) {
         [DETACHED]() {
             const path = getPath(id, { id: this.pageIdCache });
             Current.app.unmount(path, () => {
+                // The mount callback may have run after detach was queued.
+                const componentElement = componentRoots.get(this);
+                componentRoots.delete(this);
                 instances.delete(path);
                 if (componentElement) {
                     componentElement.ctx = null;
+                    bumpNearestCtxEpochForRoot(componentElement);
                 }
             });
         },
